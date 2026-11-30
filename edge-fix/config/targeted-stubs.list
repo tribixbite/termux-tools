@@ -11,22 +11,26 @@
 smali_classes2/com/microsoft/authentication/OneAuth.smali|registerTokenSharing
 
 # -- Intune MAM background handlers (keep in manifest, neuter logic) --
+# Edge 160 moved these from classes3 to classes2.
 # MAMBackgroundService handles Intune policy sync in background
-smali_classes3/com/microsoft/intune/mam/client/service/MAMBackgroundService.smali|onHandleIntent
+smali_classes2/com/microsoft/intune/mam/client/service/MAMBackgroundService.smali|onHandleIntent
 # MAMBackgroundJobService handles Intune compliance checks via JobScheduler
-smali_classes3/com/microsoft/intune/mam/client/service/MAMBackgroundJobService.smali|onStartCommand
+smali_classes2/com/microsoft/intune/mam/client/service/MAMBackgroundJobService.smali|onStartCommand
 # MAMBackgroundReceiver listens for DOWNLOAD_COMPLETE to fetch Intune policies
-smali_classes3/com/microsoft/intune/mam/client/service/MAMBackgroundReceiver.smali|onReceive
+smali_classes2/com/microsoft/intune/mam/client/service/MAMBackgroundReceiver.smali|onReceive
 # MAMNotificationReceiverService handles Intune push notification processing
-smali_classes3/com/microsoft/intune/mam/client/notification/MAMNotificationReceiverService.smali|onCreate
+smali_classes2/com/microsoft/intune/mam/client/notification/MAMNotificationReceiverService.smali|onCreate
 
 # -- OneDS native library loader (prevents liboneds.so / libtelclient.so from loading) --
-# This is the generic loader that calls System.loadLibrary for OneDS telemetry
-smali_classes3/com/microsoft/foundation/onedswrapper/libraryloader/SystemNativeLibraryLoader.smali|loadLibrary
+# This is the generic loader that calls System.loadLibrary for OneDS telemetry.
+# Edge 160 removed the com.microsoft.foundation.onedswrapper Java classes; liboneds is loaded
+# through an obfuscated name list shared with libchrome (jkm/roa), which is not safe to stub.
+# The telemetry URL redirects and host-resolver null-routing still cover OneDS there.
+?smali_classes3/com/microsoft/foundation/onedswrapper/libraryloader/SystemNativeLibraryLoader.smali|loadLibrary
 
 # -- OneDS telemetry initialization --
-# TelemetryLoggerProvider.initializeOneDs sets up the OneDS telemetry pipeline
-smali_classes3/com/microsoft/foundation/onedswrapper/TelemetryLoggerProvider.smali|initializeOneDs
+# TelemetryLoggerProvider.initializeOneDs sets up the OneDS telemetry pipeline (absent in 160)
+?smali_classes3/com/microsoft/foundation/onedswrapper/TelemetryLoggerProvider.smali|initializeOneDs
 
 # -- Microsoft applications telemetry (C++ bridge via JNI) --
 # Removed from Edge 154; patch it when older versions still include the bridge.

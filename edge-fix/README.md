@@ -109,6 +109,24 @@ For the CFC bridge itself (WebSocket server + MCP relay + CRX build) see the
 a device's extension reaches a bridge running on the same host, or over
 `adb reverse tcp:18963 tcp:18963` to a bridge on your build host.
 
+## Edge 160 drift (2026-11-30, 160.0.4428.0)
+
+Rebuilt from a Play Store install with `build-from-device.sh`; installed on a Saga (Android 14), it launches,
+loads the CFC extension and serves CDP. What moved since 154:
+
+- The four Intune MAM stub targets moved from `smali_classes3` to `smali_classes2` (paths updated).
+- The `com.microsoft.foundation.onedswrapper` Java classes are gone, so their two stubs are now optional.
+  `liboneds.so` / `libtelclient.so` still ship, loaded through obfuscated name lists (`jkm`, `roa`) that also
+  load `libchrome`, which are not safe to stub. OneDS is still covered by the URL redirects and the
+  host-resolver null-routing flags, not by a Java stub.
+- 154's OAID loader `k1p` is now classes2 `rkn` (`cr_OaidHelper`, loads the stripped `libmsaoaidsec`):
+  added to `neutralize-libs.list`. The other drifted optional names (`w760`, `mj60`, Citrix) have no
+  remaining reference to their stripped libraries.
+
+After a version bump, check every optional miss against `strip-libs.list`: a stripped library whose loader
+was renamed is a launch crash (`UnsatisfiedLinkError`) waiting for that code path.
+`rg -l '"<libname>"' work/dex-patch/smali*` finds the new loader.
+
 ## Known crash: Bing notification registration (fixed 2026-11-06)
 
 Symptom: Edge opens, then dies on the UI thread a few seconds later, every launch,

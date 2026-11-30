@@ -38,6 +38,8 @@ smali_classes2/com/microsoft/bing/speechlib/OpusEncoder.smali
 # -- MSAOAID (Adjust SDK advertising ID, device fingerprinting) --
 smali/com/adjust/sdk/oaid/AdjustOaid.smali
 ?smali_classes3/k1p.smali
+# Edge 160: the same OaidHelper loader is classes2 rkn (cr_OaidHelper, loads msaoaidsec)
+?smali_classes2/rkn.smali
 smali/com/bun/miitmdid/core/CertChecker.smali
 
 # -- ARCore (augmented reality, WebXR) --
