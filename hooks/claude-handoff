@@ -1,0 +1,8 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Launcher for claude-handoff.mts (see that file). Absolute shebang: Claude Code strips
+# LD_PRELOAD from hook subprocesses, so /usr/bin/env and /bin/bash do not resolve there.
+# Termux's node (not bun) runs it: bun spawned from Claude Code inherits BUN_BINARY_PATH and
+# would re-exec Claude Code itself.
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec /data/data/com.termux/files/usr/bin/node --disable-warning=ExperimentalWarning \
+  "$here/claude-handoff.mts" "$@"

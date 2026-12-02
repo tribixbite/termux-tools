@@ -4,6 +4,24 @@ State: operad `main` = origin `c74498bd`, CI green on all 7 jobs. The live daemo
 runs `1b8964b2` (the later commit only changes tests). operad's uncommitted
 `.claude/settings.json` and `sprints/advance.sh` belong to another session.
 
+## Done 2026-12-01 — automatic context handoff (`hooks/claude-handoff`)
+- `hooks/claude-handoff.mts` (Node type stripping, no build; launcher `hooks/claude-handoff`,
+  symlinked to `~/.local/bin/claude-handoff`) registered as a **Stop hook** in
+  `~/.claude/settings.json` (backup of the previous file in the session scratchpad). After each
+  turn it reads the transcript's latest main-thread usage (or a newer `compact_boundary`'s
+  `postTokens`) and blocks the stop once past 500k (re-nudge every +100k). `compact "<instr>"`
+  queues a request for the tmux pane found by walking up from `$CLAUDE_PID`; the hook then
+  starts a detached sender that waits for an idle pane (no `esc to interrupt`, input box empty
+  apart from dim suggestions) and types `/compact <instr>` + Enter.
+- Verified end to end with a throwaway Haiku session in tmux: queued → hook → typed → compaction
+  ran with the instruction; nudge fired at a 1k test threshold; sender waited while text was in
+  the input box; a nested `bun-termux` under a Claude session is refused (would hit the parent's
+  pane). Typecheck: TypeScript 5.9.3 `--strict`, clean.
+- Limits: depends on Claude Code's screen text (`esc to interrupt`, the `❯` + NBSP prompt, SGR 2
+  for suggestions); a UI change there makes the sender wait 30 min and give up (logged in
+  `~/.claude/handoff/handoff.log`). Sessions not in tmux get no auto-compact (prints the line
+  instead). No unit tests yet. # TODO: add bun/node tests for readContext/readPane parsing.
+
 ## Done (operad)
 - **Status notification at most once a minute** (`b008113d`): it was re-posted on every
   active/idle flip, about every 17 s (94 posts in 27 min with the screen off, each a
