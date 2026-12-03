@@ -42,8 +42,21 @@
   it shows a notification; user decision.
 - `navigate` could return on DOMContentLoaded instead of waiting 15 s for `complete` in
   hidden tabs (extension change, not done).
-- kitesurf (Cloudflare's CDP browser engine) as a cfc alternative: background agent working
-  in `~/git/kitesurf` + `kitesurf-mcp/`.
+- kitesurf-mcp: the engine started by the MCP keeps running after the session ends (~330 MB
+  idle, ~750 MB after heavy sites) — that memory is what gets Edge killed. Add an idle
+  shutdown (e.g. stop workerd N minutes after the last tool call). # TODO
+- workerd is a third-party no-tcmalloc build (1.20261116.1, sha256-checked, older than the
+  engine's pinned 1.20261123.1); the engine bundle is the ghcr image (lags kitesurf main).
+
+## Done — kitesurf (`2b3ef1e`)
+- Kitesurf runs locally: prebuilt `/opt/kitesurf` from `ghcr.io/cloudflare/kitesurf` arm64
+  layers (no Docker, no Bazel) + workerd without tcmalloc under `grun` (official workerd
+  aborts: tcmalloc needs a 48-bit VA, this kernel has 39-bit; workerd#5020).
+- `kitesurf-mcp/` (bun, stdio): navigate, get_page_text, read_page, find, click, type,
+  press_key, scroll, javascript, screenshot, tabs, engine status/start/stop. CLI
+  `bun kitesurf-mcp/bin/kitesurf.ts install|start|status|logs|stop`. Skill
+  `~/.claude/skills/kitesurf-browser/SKILL.md`. Registered at user scope as `kitesurf`
+  (`claude mcp get kitesurf` → Connected). `test/e2e.ts` 19/19 pass (re-run independently).
 
 # Session handoff — 2026-11-26 → 11-27 (operad: heat, notifications, unfreeze, restarts)
 
