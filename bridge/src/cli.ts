@@ -35,7 +35,9 @@ const BRIDGE_URL = process.env.BRIDGE_URL ?? `http://${WS_HOST}:${WS_PORT}`;
 const HEALTH_URL = `${BRIDGE_URL}/health`;
 const SHUTDOWN_URL = `${BRIDGE_URL}/shutdown`;
 const TOOL_URL = `${BRIDGE_URL}/tool`;
-const TOOL_TIMEOUT_MS = 35_000; // Outlast the bridge's 30s queue timeout.
+// Outlast the bridge: its 30 s queue timeout plus up to 30 s for relaunching a
+// killed Edge (restoreExtension) before the tool runs.
+const TOOL_TIMEOUT_MS = 70_000;
 
 async function fetchWithTimeout(url: string, opts: RequestInit & { timeout?: number } = {}): Promise<Response> {
   const { timeout = 3000, ...fetchOpts } = opts;

@@ -298,6 +298,21 @@ const PAGE_PROBE_TIMEOUT_MS = 1_500;
 const WAKE_FROZEN_TABS = process.env.BRIDGE_WAKE_FROZEN_TABS !== "0";
 /** Minimum gap between two wakes, so a burst of tool calls cannot flicker the screen */
 const WAKE_MIN_INTERVAL_MS = 5_000;
+/** Start Edge again (on screen for a moment, then the previous app returns) when a
+ *  tool request finds it killed. On by default; BRIDGE_RELAUNCH_EDGE=0 answers 503 instead. */
+const RELAUNCH_EDGE = process.env.BRIDGE_RELAUNCH_EDGE !== "0";
+/** How long a tool request waits for the extension of a still-running Edge to reconnect */
+const EXTENSION_RECONNECT_WAIT_MS = 15_000;
+/** How long a relaunched Edge gets to load the extension and connect (cold start
+ *  took ~14 s on the S25 Ultra under load, 2026-12-03) */
+const EDGE_RELAUNCH_WAIT_MS = 30_000;
+/** How long to wait for a relaunched Edge's browser process to appear */
+const EDGE_PROCESS_START_WAIT_MS = 10_000;
+/** Time Edge stays in front after its process appears, so its activity is
+ *  created before the previous app is brought back */
+const EDGE_ACTIVITY_SETTLE_MS = 1_500;
+/** Minimum gap between relaunches, so a crash-looping Edge cannot take over the screen */
+const EDGE_RELAUNCH_MIN_INTERVAL_MS = 30_000;
 /** Resolves only when the page's task queues run (a frozen page never answers) */
 const MESSAGE_CHANNEL_PROBE =
   "new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(1); c.port2.postMessage(0); })";
@@ -1092,6 +1107,8 @@ class CdpManager {
     wakes: 0,
     wakesSkipped: 0,
     lastWakeSkipReason: null as string | null,
+    /** Times Edge was started again after Android killed it (restoreExtension) */
+    edgeRelaunches: 0,
   };
   private lastWakeAt = 0;
   private wakeInFlight: Promise<boolean> | null = null;
@@ -1199,6 +1216,83 @@ class CdpManager {
     this.backgroundStats.wakesSkipped++;
     this.backgroundStats.lastWakeSkipReason = reason;
     return { ok: false, reason };
+  }
+
+  private relaunchInFlight: Promise<{ ok: boolean; reason?: string }> | null = null;
+  private lastRelaunchAt = 0;
+
+  /**
+   * Get the extension connected again when a tool request arrives without one.
+   *
+   * Once Edge leaves the foreground its browser process drops to cached
+   * priority (oom_score_adj 900-910 within ~40 s, measured 2026-12-03), so
+   * under memory pressure (a Gradle daemon, long-running Claude sessions) the
+   * low-memory killer takes the whole app: the extension's WebSocket and the
+   * DevTools socket go with it, and every tool failed with "No extension
+   * connected" until someone started Edge by hand. Shell uid cannot lower
+   * Edge's oom_score_adj, so this recovers instead:
+   * - Edge still running: the extension is only between reconnect attempts
+   *   (its backoff caps at 30 s); wait up to EXTENSION_RECONNECT_WAIT_MS.
+   * - Edge not running: start it through its launcher intent (which brings it
+   *   on screen), bring back the previous app once its process is up, then
+   *   wait for the extension to connect with Edge in the background.
+   *   Same safety rules as a wake: never with the screen off, the lock screen
+   *   up or a call active, and at most one relaunch per EDGE_RELAUNCH_MIN_INTERVAL_MS.
+   * Concurrent requests share one attempt. `isConnected` reports the
+   * extension WebSocket state, which lives outside this class.
+   */
+  restoreExtension(isConnected: () => boolean): Promise<{ ok: boolean; reason?: string }> {
+    if (isConnected()) return Promise.resolve({ ok: true });
+    if (this.relaunchInFlight) return this.relaunchInFlight;
+    this.relaunchInFlight = (async () => {
+      try {
+        const waitConnected = async (ms: number): Promise<boolean> => {
+          const deadline = Date.now() + ms;
+          while (Date.now() < deadline) {
+            if (isConnected()) return true;
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          return isConnected();
+        };
+        // Desktop installs (no Termux adb) cannot start Edge; keep the plain 503.
+        if (!(await fileExists(ADB_PATH))) return { ok: false, reason: "Edge is not connected and adb is unavailable" };
+        if (!isNaN(this.getEdgePid())) {
+          return (await waitConnected(EXTENSION_RECONNECT_WAIT_MS))
+            ? { ok: true }
+            : { ok: false, reason: `Edge is running but the extension did not reconnect within ${EXTENSION_RECONNECT_WAIT_MS / 1000} s` };
+        }
+        if (!RELAUNCH_EDGE) return { ok: false, reason: "Edge is not running and relaunching is disabled (BRIDGE_RELAUNCH_EDGE=0)" };
+        if (Date.now() - this.lastRelaunchAt < EDGE_RELAUNCH_MIN_INTERVAL_MS) {
+          return { ok: false, reason: "Edge is not running; a relaunch was already tried under 30 s ago" };
+        }
+        const state = this.readDeviceState();
+        if (!state.awake) return { ok: false, reason: "Edge is not running and the screen is off, so it was not relaunched" };
+        if (state.keyguard) return { ok: false, reason: "Edge is not running and the phone is locked, so it was not relaunched" };
+        if (state.inCall) return { ok: false, reason: "Edge is not running and a call is active, so it was not relaunched" };
+        this.lastRelaunchAt = Date.now();
+        log("info", "Extension: Edge is not running (killed in the background?); relaunching it");
+        runSync(adb("shell", "monkey", "-p", "com.microsoft.emmx.canary", "-c", "android.intent.category.LAUNCHER", "1"),
+          { timeoutMs: 8000 });
+        // Hand the screen back as soon as the browser process exists: the
+        // extension finishes loading with Edge in the background, so the user
+        // sees Edge for ~2 s instead of the whole cold start.
+        const started = Date.now();
+        while (Date.now() - started < EDGE_PROCESS_START_WAIT_MS && isNaN(this.getEdgePid())) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        await new Promise((r) => setTimeout(r, EDGE_ACTIVITY_SETTLE_MS));
+        this.refocus(state, "relaunched Edge for a tool request");
+        const connected = await waitConnected(EDGE_RELAUNCH_WAIT_MS);
+        if (!connected) return { ok: false, reason: `Edge was relaunched but the extension did not connect within ${EDGE_RELAUNCH_WAIT_MS / 1000} s` };
+        this.backgroundStats.edgeRelaunches++;
+        // Reattach CDP now instead of at the next periodic PID check.
+        void this.recheckPid();
+        return { ok: true };
+      } finally {
+        this.relaunchInFlight = null;
+      }
+    })();
+    return this.relaunchInFlight;
   }
 
   /**
@@ -2631,10 +2725,14 @@ const server: BridgeServer = createBridgeServer({
     // Different tabs process concurrently; same-tab requests serialize.
     if (url.pathname === "/tool" && req.method === "POST") {
       if (wsClients.size === 0) {
-        return new Response(
-          JSON.stringify({ error: "No extension connected" }),
-          { status: 503, headers: { "Content-Type": "application/json" } },
-        );
+        // Edge may have been killed in the background; try to get it back first.
+        const restored = await cdpManager.restoreExtension(() => wsClients.size > 0);
+        if (!restored.ok) {
+          return new Response(
+            JSON.stringify({ error: `No extension connected: ${restored.reason}` }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        }
       }
 
       try {

@@ -5030,7 +5030,7 @@ function shutdown() {
   log("info", "Bridge stopped");
   process.exit(0);
 }
-var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, server, TEST_PAGE_HTML;
+var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, RELAUNCH_EDGE, EXTENSION_RECONNECT_WAIT_MS, EDGE_RELAUNCH_WAIT_MS, EDGE_PROCESS_START_WAIT_MS, EDGE_ACTIVITY_SETTLE_MS, EDGE_RELAUNCH_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, server, TEST_PAGE_HTML;
 var init_claude_chrome_bridge = __esm({
   "../claude-chrome-bridge.ts"() {
     init_import_meta_shim();
@@ -5131,6 +5131,12 @@ var init_claude_chrome_bridge = __esm({
     PAGE_PROBE_TIMEOUT_MS = 1500;
     WAKE_FROZEN_TABS = process.env.BRIDGE_WAKE_FROZEN_TABS !== "0";
     WAKE_MIN_INTERVAL_MS = 5e3;
+    RELAUNCH_EDGE = process.env.BRIDGE_RELAUNCH_EDGE !== "0";
+    EXTENSION_RECONNECT_WAIT_MS = 15e3;
+    EDGE_RELAUNCH_WAIT_MS = 3e4;
+    EDGE_PROCESS_START_WAIT_MS = 1e4;
+    EDGE_ACTIVITY_SETTLE_MS = 1500;
+    EDGE_RELAUNCH_MIN_INTERVAL_MS = 3e4;
     MESSAGE_CHANNEL_PROBE = "new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(1); c.port2.postMessage(0); })";
     EXTENSION_PAGE_TOOLS = /* @__PURE__ */ new Set(["get_page_text", "read_page", "find", "form_input"]);
     CdpManager = class {
@@ -5744,7 +5750,9 @@ var init_claude_chrome_bridge = __esm({
         frozenPagesDetected: 0,
         wakes: 0,
         wakesSkipped: 0,
-        lastWakeSkipReason: null
+        lastWakeSkipReason: null,
+        /** Times Edge was started again after Android killed it (restoreExtension) */
+        edgeRelaunches: 0
       };
       lastWakeAt = 0;
       wakeInFlight = null;
@@ -5853,6 +5861,76 @@ var init_claude_chrome_bridge = __esm({
         this.backgroundStats.wakesSkipped++;
         this.backgroundStats.lastWakeSkipReason = reason;
         return { ok: false, reason };
+      }
+      relaunchInFlight = null;
+      lastRelaunchAt = 0;
+      /**
+       * Get the extension connected again when a tool request arrives without one.
+       *
+       * Once Edge leaves the foreground its browser process drops to cached
+       * priority (oom_score_adj 900-910 within ~40 s, measured 2026-12-03), so
+       * under memory pressure (a Gradle daemon, long-running Claude sessions) the
+       * low-memory killer takes the whole app: the extension's WebSocket and the
+       * DevTools socket go with it, and every tool failed with "No extension
+       * connected" until someone started Edge by hand. Shell uid cannot lower
+       * Edge's oom_score_adj, so this recovers instead:
+       * - Edge still running: the extension is only between reconnect attempts
+       *   (its backoff caps at 30 s); wait up to EXTENSION_RECONNECT_WAIT_MS.
+       * - Edge not running: start it through its launcher intent (which brings it
+       *   on screen), bring back the previous app once its process is up, then
+       *   wait for the extension to connect with Edge in the background.
+       *   Same safety rules as a wake: never with the screen off, the lock screen
+       *   up or a call active, and at most one relaunch per EDGE_RELAUNCH_MIN_INTERVAL_MS.
+       * Concurrent requests share one attempt. `isConnected` reports the
+       * extension WebSocket state, which lives outside this class.
+       */
+      restoreExtension(isConnected) {
+        if (isConnected()) return Promise.resolve({ ok: true });
+        if (this.relaunchInFlight) return this.relaunchInFlight;
+        this.relaunchInFlight = (async () => {
+          try {
+            const waitConnected = async (ms) => {
+              const deadline = Date.now() + ms;
+              while (Date.now() < deadline) {
+                if (isConnected()) return true;
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              return isConnected();
+            };
+            if (!await fileExists(ADB_PATH)) return { ok: false, reason: "Edge is not connected and adb is unavailable" };
+            if (!isNaN(this.getEdgePid())) {
+              return await waitConnected(EXTENSION_RECONNECT_WAIT_MS) ? { ok: true } : { ok: false, reason: `Edge is running but the extension did not reconnect within ${EXTENSION_RECONNECT_WAIT_MS / 1e3} s` };
+            }
+            if (!RELAUNCH_EDGE) return { ok: false, reason: "Edge is not running and relaunching is disabled (BRIDGE_RELAUNCH_EDGE=0)" };
+            if (Date.now() - this.lastRelaunchAt < EDGE_RELAUNCH_MIN_INTERVAL_MS) {
+              return { ok: false, reason: "Edge is not running; a relaunch was already tried under 30 s ago" };
+            }
+            const state = this.readDeviceState();
+            if (!state.awake) return { ok: false, reason: "Edge is not running and the screen is off, so it was not relaunched" };
+            if (state.keyguard) return { ok: false, reason: "Edge is not running and the phone is locked, so it was not relaunched" };
+            if (state.inCall) return { ok: false, reason: "Edge is not running and a call is active, so it was not relaunched" };
+            this.lastRelaunchAt = Date.now();
+            log("info", "Extension: Edge is not running (killed in the background?); relaunching it");
+            runSync(
+              adb("shell", "monkey", "-p", "com.microsoft.emmx.canary", "-c", "android.intent.category.LAUNCHER", "1"),
+              { timeoutMs: 8e3 }
+            );
+            const started = Date.now();
+            while (Date.now() - started < EDGE_PROCESS_START_WAIT_MS && isNaN(this.getEdgePid())) {
+              await new Promise((r) => setTimeout(r, 300));
+            }
+            await new Promise((r) => setTimeout(r, EDGE_ACTIVITY_SETTLE_MS));
+            this.refocus(state, "relaunched Edge for a tool request");
+            const connected = await waitConnected(EDGE_RELAUNCH_WAIT_MS);
+            if (!connected) return { ok: false, reason: `Edge was relaunched but the extension did not connect within ${EDGE_RELAUNCH_WAIT_MS / 1e3} s` };
+            this.backgroundStats.edgeRelaunches++;
+            void this.recheckPid();
+            return { ok: true };
+          } finally {
+            this.relaunchInFlight = null;
+          }
+        })();
+        return this.relaunchInFlight;
       }
       /**
        * Make sure a tab can run page work before a tool touches it: thaw Edge's
@@ -6431,10 +6509,13 @@ var init_claude_chrome_bridge = __esm({
         }
         if (url.pathname === "/tool" && req.method === "POST") {
           if (wsClients.size === 0) {
-            return new Response(
-              JSON.stringify({ error: "No extension connected" }),
-              { status: 503, headers: { "Content-Type": "application/json" } }
-            );
+            const restored = await cdpManager.restoreExtension(() => wsClients.size > 0);
+            if (!restored.ok) {
+              return new Response(
+                JSON.stringify({ error: `No extension connected: ${restored.reason}` }),
+                { status: 503, headers: { "Content-Type": "application/json" } }
+              );
+            }
           }
           try {
             const body = await req.json();
@@ -7538,7 +7619,7 @@ var init_cli = __esm({
     HEALTH_URL = `${BRIDGE_URL}/health`;
     SHUTDOWN_URL = `${BRIDGE_URL}/shutdown`;
     TOOL_URL = `${BRIDGE_URL}/tool`;
-    TOOL_TIMEOUT_MS = 35e3;
+    TOOL_TIMEOUT_MS = 7e4;
     EDGE_PACKAGES = [
       "com.microsoft.emmx.canary",
       "com.microsoft.emmx.dev",

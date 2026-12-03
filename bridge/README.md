@@ -161,11 +161,12 @@ The bridge serves the CRX at `http://127.0.0.1:18963/ext/crx` — open this URL 
 | `CDP_PORT` | `9223` | ADB forward port for Chrome DevTools Protocol |
 | `BRIDGE_ADB_SERIAL` | *(this phone)* | adb serial of the device to automate. Unset, the bridge picks the attached device whose `boot_id` matches the phone it runs on, then the first one running Edge Canary |
 | `BRIDGE_WAKE_FROZEN_TABS` | `1` | `0` makes tools fail fast on a tab Edge has frozen instead of briefly showing Edge to wake it |
+| `BRIDGE_RELAUNCH_EDGE` | `1` | `0` answers `503` when Android has killed Edge, instead of starting it again (Edge shows for ~2 s, then the previous app returns) |
 
 ## Working while Edge is in the background
 
 Tools keep working when another app (Termux, a game, anything) is in front.
-Android and Edge get in the way in three ways, and the bridge handles each:
+Android and Edge get in the way in four ways, and the bridge handles each:
 
 1. **Android freezes Edge's tab processes** about 40–60 s after Edge leaves the
    foreground. Before each tool the bridge exempts new ones with
@@ -181,6 +182,15 @@ Android and Edge get in the way in three ways, and the bridge handles each:
 3. **Hidden tabs are throttled**: timers fire about once a minute and
    `requestAnimationFrame` never fires. Click and scroll results on a hidden tab
    say so; re-read the page before relying on what the input changed.
+4. **Android kills Edge under memory pressure.** About 40 s after Edge leaves the
+   foreground its browser process is cached (`oom_score_adj` 900–910), the first
+   thing the low-memory killer takes when a build or a long Claude session needs
+   memory. The extension and the DevTools socket go with it. A tool call that
+   finds no extension waits up to 15 s for a still-running Edge to reconnect; if
+   Edge is gone it starts Edge, brings back the previous app once Edge's process
+   is up (~2 s on screen), and waits up to 30 s for the extension. Same limits as
+   a wake (screen on, unlocked, no call), at most once every 30 s; otherwise the
+   `503` names the reason. `BRIDGE_RELAUNCH_EDGE=0` turns this off.
 
 Screenshots have to bring Edge forward to render a frame; the previously
 focused app is restored afterwards. `GET /health` reports these layers under
@@ -188,6 +198,11 @@ focused app is restored afterwards. `GET /health` reports these layers under
 and the last reason).
 
 ## Changelog
+
+### Unreleased
+
+- A tool call that finds no extension connected now recovers instead of failing at once: it waits for a still-running Edge to reconnect, or starts Edge again when Android has killed it in the background (see "Working while Edge is in the background", item 4). The `503` now carries the reason. `/health` counts relaunches in `cdp.background.edgeRelaunches`
+- The MCP relay waits 70 s for a tool (was 35 s) so it outlasts a relaunch plus the bridge's own 30 s tool timeout
 
 ### 1.7.1
 

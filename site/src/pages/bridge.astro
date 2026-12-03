@@ -175,6 +175,7 @@ import Footer from "../components/Footer.astro";
                 { name: "CDP_PORT", def: "9223", desc: "ADB forward port for Chrome DevTools Protocol" },
                 { name: "BRIDGE_ADB_SERIAL", def: "(this phone)", desc: "adb serial of the target device; default matches this phone's boot_id" },
                 { name: "BRIDGE_WAKE_FROZEN_TABS", def: "1", desc: "0 = fail fast instead of briefly showing Edge to wake a tab Edge froze" },
+                { name: "BRIDGE_RELAUNCH_EDGE", def: "1", desc: "0 = answer 503 instead of starting Edge again after Android killed it" },
               ].map((v, i, all) => (
                 <tr class={i < all.length - 1 ? "border-b border-terminal-border/30" : ""}>
                   <td class="px-4 py-2.5 text-terminal-bright">{v.name}</td>
