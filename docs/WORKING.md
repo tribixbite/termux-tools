@@ -1,3 +1,50 @@
+# Session handoff — 2026-12-03 (CFC "must foreground Edge" reports; kitesurf)
+
+## Findings — why agents had to foreground Edge
+- Not a bridge or Edge regression: bridge = 1.7.1 code (`65e3f2f`), Edge Canary still
+  154.0.4251.0 on this phone (the Edge 160 retarget `5fd2543` was built for the Saga).
+- **Edge gets killed in the background.** ~40 s after leaving the foreground the browser
+  process drops to `oom_score_adj` 900–910 (probe log `~/claudetmp/edgeprobe/run1.log`).
+  `dumpsys activity exit-info` shows the main process `LOW_MEMORY` at 2026-12-03 05:01:07,
+  while a cleverkeys Gradle daemon (2 GB RSS) was building; swap 3.6 GB in use, load ~13.
+  The extension WS and CDP socket die with it → every tool 503 "No extension connected";
+  only `am start` (foreground) brought it back. Shell uid cannot change oom_score_adj (no root).
+- **The bridge had no supervisor.** Since 11-27 it was started by hand; the x2d session
+  (12-02) restarted it with `nohup` three times plus `am start` Edge each time, then
+  concluded "the CDP socket only answers while Edge is in the foreground" (wrong: it
+  answered fine in the background in every probe today; it was gone because Edge was dead).
+- Working as designed, still visible to agents: Edge froze a hidden test tab after ~2.5 min
+  and the bridge woke it (Edge on screen ~1 s, Termux back). Page JS that awaits timers
+  (x2d's 15× `setTimeout(1000)` scroll loop) times out: hidden tabs run timers ~1/min.
+- `navigate` took exactly 15 s on 12-02 for heavy pages: the hidden tab never reported
+  `complete` within the extension's 15 s wait; the page was usable. A fresh tab navigated
+  in 0.3–1.1 s in the background today.
+
+## Done
+- `d354eca` fix(bridge): `restoreExtension()` — a `/tool` call without an extension waits
+  ≤15 s for a running Edge to reconnect, else relaunches Edge (refocus once its process is
+  up, ~2 s on screen), waits ≤30 s for the extension; screen-off/locked/call → 503 with the
+  reason. `BRIDGE_RELAUNCH_EDGE=0` disables. MCP relay timeout 35 → 70 s. README + site.
+  Verified: typecheck; screen-off refusal (503 in 410 ms with the reason).
+- operad config: new service `cfc-bridge` in `~/.config/tmx/tmx.toml` (http health check on
+  :18963/health). **Takes effect at the next operad daemon start** (no live reload); the
+  live bridge is still the hand-started `node dist/cli.js` (log `~/claudetmp/cfc-bridge.log`).
+  Kill it before starting the service. Backup: session scratchpad `tmx.toml.bak`.
+- `~/.claude/skills/cfc-browser-automation.md`: tells agents not to foreground Edge,
+  `adb forward` or `nohup` the bridge; explains timers/navigate behavior.
+- `~/.claude/settings.json` `teammateMode` auto → in-process (named Agent spawns were tmux
+  panes, which break things on this box).
+
+## Open / TODO
+- Relaunch path (Edge killed, screen on/unlocked) not yet observed end to end; test script
+  `~/claudetmp/edgeprobe/relaunch-test.sh` waits for an unlocked phone.
+- Fewer kills would need Edge to hold a foreground service (e.g. a media session) — not done,
+  it shows a notification; user decision.
+- `navigate` could return on DOMContentLoaded instead of waiting 15 s for `complete` in
+  hidden tabs (extension change, not done).
+- kitesurf (Cloudflare's CDP browser engine) as a cfc alternative: background agent working
+  in `~/git/kitesurf` + `kitesurf-mcp/`.
+
 # Session handoff — 2026-11-26 → 11-27 (operad: heat, notifications, unfreeze, restarts)
 
 State: operad `main` = origin `c74498bd`, CI green on all 7 jobs. The live daemon
