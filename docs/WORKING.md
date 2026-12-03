@@ -25,7 +25,10 @@
   ≤15 s for a running Edge to reconnect, else relaunches Edge (refocus once its process is
   up, ~2 s on screen), waits ≤30 s for the extension; screen-off/locked/call → 503 with the
   reason. `BRIDGE_RELAUNCH_EDGE=0` disables. MCP relay timeout 35 → 70 s. README + site.
-  Verified: typecheck; screen-off refusal (503 in 410 ms with the reason).
+  Verified: typecheck; screen-off refusal (503 in 410 ms with the reason); relaunch after
+  `am kill` with the phone unlocked: tool answered in 4.2 s, Edge on screen 05:30:37→:39
+  (usagestats), Termux resumed, CDP reattached, `edgeRelaunches: 1`
+  (`~/claudetmp/edgeprobe/relaunch-test.sh`).
 - operad config: new service `cfc-bridge` in `~/.config/tmx/tmx.toml` (http health check on
   :18963/health). **Takes effect at the next operad daemon start** (no live reload); the
   live bridge is still the hand-started `node dist/cli.js` (log `~/claudetmp/cfc-bridge.log`).
@@ -36,8 +39,6 @@
   panes, which break things on this box).
 
 ## Open / TODO
-- Relaunch path (Edge killed, screen on/unlocked) not yet observed end to end; test script
-  `~/claudetmp/edgeprobe/relaunch-test.sh` waits for an unlocked phone.
 - Fewer kills would need Edge to hold a foreground service (e.g. a media session) — not done,
   it shows a notification; user decision.
 - `navigate` could return on DOMContentLoaded instead of waiting 15 s for `complete` in
