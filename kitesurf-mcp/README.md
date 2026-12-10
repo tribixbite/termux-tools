@@ -61,7 +61,7 @@ endpoint `ws://127.0.0.1:8787/devtools/browser` (usable by any puppeteer/playwri
 
 ## Register with Claude Code
 
-Not registered globally yet. To register for all projects:
+Registered for all projects (user scope) since 2026-12-03 with:
 
 ```bash
 claude mcp add kitesurf -s user -- \
@@ -73,7 +73,28 @@ claude mcp add kitesurf -s user -- \
 `-u BUN_BINARY_PATH` is required: Claude Code is a bun single-file executable and exports
 `BUN_BINARY_PATH`, which would make the `bun` wrapper re-run Claude Code instead of bun.
 Optional environment (`-e KEY=VALUE`): `KITESURF_PORT`, `KITESURF_AUTOSTART=0`,
-`KITESURF_NATIVE_EVAL=0`, `KITESURF_ALLOW_PRIVATE_NETWORK=1`, `KITESURF_HOME`.
+`KITESURF_NATIVE_EVAL=0`, `KITESURF_ALLOW_PRIVATE_NETWORK=1`, `KITESURF_HOME`,
+`KITESURF_IDLE_STOP_MIN` (default 10, `0` = never; see below).
+
+## Idle shutdown and memory
+
+Every Claude Code session starts its own server; they share one engine per port. The engine
+holds 300-750 MB and Kitesurf keeps a client's tabs for as long as its CDP socket is open, so
+before this an engine stayed up for days after its last use (723 MB, mostly swap, on
+2026-12-09), which is the memory pressure that gets Edge killed in the background.
+
+`src/idle.ts`: each server touches a lease (`run/clients-<port>/<pid>`) on every tool call and
+checks once a minute. After `KITESURF_IDLE_STOP_MIN` minutes without a call it disconnects
+(dropping its tabs) and removes the lease. When no live server has a newer lease and the engine
+was started more than that long ago, any server stops the engine, so an engine left behind by
+killed sessions is stopped by the next session's server. The next tool call starts it again
+(a few seconds). An engine started by hand with `kitesurf start` is stopped the same way once
+idle; set `KITESURF_IDLE_STOP_MIN=0` in the servers' environment to keep it.
+
+Also: the engine is found by its `--socket-addr` in `/proc` when the pid file is stale (a lost
+start race left one pointing at a dead pid, so `stop` could not stop the engine); its log is
+moved to `.log.1` at start once over 4 MB; puppeteer-core is loaded on first use, so a session
+that never browses costs ~79 MB instead of ~93 MB.
 
 ## Tools
 
@@ -100,6 +121,7 @@ in order.
 
 ```bash
 env -u BUN_BINARY_PATH bun test/e2e.ts         # MCP over stdio: 19 checks on example.com and TodoMVC React
+env -u BUN_BINARY_PATH bun test/idle.ts        # idle shutdown with two servers, 6 s idle, port 8799
 env -u BUN_BINARY_PATH bun test/fidelity.ts https://news.ycombinator.com/ https://en.wikipedia.org/wiki/Kite
 node node_modules/typescript/bin/tsc --noEmit -p .   # typecheck (TypeScript 5.9: 7.x has no android binary)
 ```

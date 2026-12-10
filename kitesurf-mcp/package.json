@@ -12,7 +12,8 @@
   "scripts": {
     "start": "bun src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "bun test/e2e.ts"
+    "test:e2e": "bun test/e2e.ts",
+    "test:idle": "bun test/idle.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

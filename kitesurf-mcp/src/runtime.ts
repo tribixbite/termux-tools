@@ -29,6 +29,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -422,16 +423,50 @@ const readEnvDefaults = (engineDir: string): Record<string, string> => {
   return defaults;
 };
 
-/** Returns the pid from the port's pid file when that process is alive and is a workerd. */
-const livePid = (port: number): number | null => {
-  if (!existsSync(pidPath(port))) return null;
-  const pid = Number(readFileSync(pidPath(port), "utf8").trim());
-  if (!Number.isInteger(pid) || pid <= 0) return null;
+/** The argument workerd is started with for a port; identifies the engine in /proc. */
+const socketArg = (port: number): string => `http=127.0.0.1:${port}`;
+
+/** Whether a pid is a workerd serving `port`, judged by its command line. */
+const isEngine = (pid: number, port: number): boolean => {
   try {
-    const cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8");
-    return cmdline.includes("workerd") ? pid : null;
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    return argv.some((arg) => arg.includes("workerd")) && argv.includes(socketArg(port));
   } catch {
-    return null;
+    return false;
+  }
+};
+
+/**
+ * Pid of the engine serving `port`: the pid file's process when it is that engine, otherwise a
+ * scan of /proc. The scan finds engines whose pid file is stale or missing, e.g. one started by a
+ * second `start` that lost a race, or by hand; without it they could never be stopped.
+ */
+export const livePid = (port: number): number | null => {
+  if (existsSync(pidPath(port))) {
+    const pid = Number(readFileSync(pidPath(port), "utf8").trim());
+    if (Number.isInteger(pid) && pid > 0 && isEngine(pid, port)) return pid;
+  }
+  for (const entry of readdirSync("/proc")) {
+    const pid = Number(entry);
+    if (Number.isInteger(pid) && pid > 0 && isEngine(pid, port)) return pid;
+  }
+  return null;
+};
+
+/** A log larger than this is moved to `<log>.1` (replacing it) when the engine starts. */
+const MAX_LOG_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Keeps the engine log bounded across restarts. The engine logs every failed page script, so a
+ * long-running one wrote 18 MB in a few days. Rotation happens at start only: workerd holds the
+ * file open while it runs.
+ */
+const rotateLog = (port: number): void => {
+  const path = logPath(port);
+  try {
+    if (statSync(path).size > MAX_LOG_BYTES) renameSync(path, `${path}.1`);
+  } catch {
+    // No log yet.
   }
 };
 
@@ -492,6 +527,7 @@ export const start = async (options: StartOptions = {}, log: Log = () => {}): Pr
   env.SSL_CERT_FILE ??= join(PREFIX, "etc", "tls", "cert.pem");
 
   mkdirSync(join(kitesurfHome(), "run"), { recursive: true });
+  rotateLog(port);
   const logFd = openSync(logPath(port), "a");
   const child = spawn(
     GRUN,
@@ -500,7 +536,7 @@ export const start = async (options: StartOptions = {}, log: Log = () => {}): Pr
       "serve",
       "--experimental",
       "--socket-addr",
-      `http=127.0.0.1:${port}`,
+      socketArg(port),
       manifest.configPath,
     ],
     { cwd: manifest.engineDir, env, detached: true, stdio: ["ignore", logFd, logFd] },

@@ -10,12 +10,13 @@
 import { writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
-import puppeteer, {
-  type Browser,
-  type ConsoleMessage,
-  type KeyInput,
-  type Page,
-  type PuppeteerLifeCycleEvent,
+// Types only: puppeteer-core itself is loaded on first connect (see connect()).
+import type {
+  Browser,
+  ConsoleMessage,
+  KeyInput,
+  Page,
+  PuppeteerLifeCycleEvent,
 } from "puppeteer-core";
 import { kitesurfHome, start, status, type Log, type StartOptions } from "./runtime.ts";
 
@@ -239,6 +240,9 @@ export class KitesurfBrowser {
             ? await start(this.startOptions, this.log)
             : null;
         if (!ready) throw new Error(`kitesurf is not running on :${current.port}; call kitesurf_start`);
+        // Loaded here rather than at the top: every Claude Code session starts this server, and
+        // puppeteer-core adds ~20 MB to each, also in sessions that never open a page.
+        const { default: puppeteer } = await import("puppeteer-core");
         const browser = await puppeteer.connect({
           browserWSEndpoint: ready.browserWSEndpoint,
           defaultViewport: null,
@@ -258,6 +262,11 @@ export class KitesurfBrowser {
       }
     })();
     return this.connecting;
+  }
+
+  /** Whether this session holds a live CDP connection. */
+  isConnected(): boolean {
+    return this.browser?.connected === true;
   }
 
   /** Disconnects; Kitesurf then discards every tab of this session. */

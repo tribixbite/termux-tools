@@ -11,6 +11,9 @@
  *   KITESURF_NATIVE_EVAL           "0" to run CDP evaluation on boa, as Cloudflare does
  *   KITESURF_ALLOW_PRIVATE_NETWORK "1" to let public pages reach loopback/private addresses
  *   KITESURF_HOME                  runtime directory (default ~/.local/share/kitesurf)
+ *   KITESURF_IDLE_STOP_MIN         minutes without a tool call before this server drops its
+ *                                  connection and, when no session is active, stops the engine
+ *                                  (default 10; 0 = never). See src/idle.ts.
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -18,6 +21,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { KitesurfBrowser } from "./browser.ts";
+import { IdleMonitor, idleMsFromEnv } from "./idle.ts";
 import { install, listInstalled, start, status, stop, type StartOptions } from "./runtime.ts";
 
 const log = (line: string): void => {
@@ -30,6 +34,8 @@ const startOptions: StartOptions = {
   allowPrivateNetwork: process.env.KITESURF_ALLOW_PRIVATE_NETWORK === "1",
 };
 const browser = new KitesurfBrowser(startOptions, process.env.KITESURF_AUTOSTART !== "0", log);
+const idle = new IdleMonitor(browser, idleMsFromEnv(), startOptions.port, log);
+idle.start();
 
 /**
  * Tail of the queue of tool calls. Calls run one at a time: a client that sends several in
@@ -39,7 +45,15 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /** Runs `fn` after every earlier queued call has settled. */
 const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
-  const next = queue.then(fn, fn);
+  const run = async (): Promise<T> => {
+    idle.begin();
+    try {
+      return await fn();
+    } finally {
+      idle.end();
+    }
+  };
+  const next = queue.then(run, run);
   queue = next.catch(() => {});
   return next;
 };
@@ -338,6 +352,7 @@ server.registerTool(
 );
 
 const shutdown = async (): Promise<void> => {
+  idle.release();
   await browser.disconnect().catch(() => {});
   process.exit(0);
 };
