@@ -374,30 +374,193 @@ async function handleNavigate(params) {
     fullUrl = "https://" + fullUrl;
   }
 
-  await chrome.tabs.update(tid, { url: fullUrl });
-
-  // Resolves true on load complete, false when the 15 s wait gives up (a slow
-  // page, or a hidden tab whose renderer is throttled while Edge is not the
-  // foreground app). Report the difference instead of claiming success.
-  const loaded = await new Promise((resolve) => {
-    const listener = (updatedTabId, changeInfo) => {
-      if (updatedTabId === tid && changeInfo.status === "complete") {
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve(true);
-      }
+  // The old document stays readable until the new one commits and would look
+  // settled at once; its time origin tells the two apart.
+  const before = await sampleDocument(tid);
+  const watch = startNetworkWatch(tid);
+  try {
+    await chrome.tabs.update(tid, { url: fullUrl });
+    const outcome = await waitForSettled(tid, before?.origin ?? null, watch);
+    if (outcome.state === "complete") return { result: `Navigated to ${fullUrl}` };
+    if (outcome.state === "settled") {
+      return {
+        result:
+          `Navigated to ${fullUrl} (content settled after ${outcome.ms} ms; the load event has not fired yet` +
+          (outcome.pending ? `, ${outcome.pending} long-running request(s) still open)` : ")"),
+      };
+    }
+    return {
+      result: `Navigation to ${fullUrl} started, but the page had not settled after ${NAV_MAX_WAIT_MS / 1000} s; re-read it before relying on its content`,
     };
-    chrome.tabs.onUpdated.addListener(listener);
-    setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(listener);
-      resolve(false);
-    }, 15000);
-  });
+  } finally {
+    stopNetworkWatch(watch);
+  }
+}
 
-  return {
-    result: loaded
-      ? `Navigated to ${fullUrl}`
-      : `Navigation to ${fullUrl} started, but the page had not finished loading after 15 s; re-read it before relying on its content`,
+// --- Navigation readiness ----------------------------------------------------
+//
+// Waiting for the load event alone made navigate take the full 15 s on heavy
+// pages: in a hidden tab, ads, trackers and lazy media often keep `load` from
+// firing long after the content is there. Returning at DOMContentLoaded would
+// be fast but early: content that scripts fetch after DCL would be missing.
+//
+// So navigate returns when the NEW document is past DOMContentLoaded AND the
+// page has gone quiet: no request younger than NAV_LONG_REQUEST_MS in flight
+// and no change in the DOM's size for a quiet window. A fetch a script starts
+// after DCL is an open request, and rendering its response changes the DOM,
+// so both restart the window. Requests open longer than NAV_LONG_REQUEST_MS
+// (long-poll, streaming) stop counting; images, iframes and beacons never count. The load
+// event still ends the wait, after a shorter quiet window for late fetches.
+
+/** Upper bound on the whole wait (the old load-event timeout). */
+const NAV_MAX_WAIT_MS = 15_000;
+/** Quiet window once DOMContentLoaded has fired but load has not. */
+const NAV_QUIET_INTERACTIVE_MS = 1_000;
+/** Quiet window after the load event (catches fetches started from onload). */
+const NAV_QUIET_COMPLETE_MS = 400;
+/** A request open longer than this is treated as long-running and ignored. */
+const NAV_LONG_REQUEST_MS = 5_000;
+/** Poll interval; the background page's timers are not throttled. */
+const NAV_POLL_MS = 200;
+/** executeScript can hang on a frozen renderer; one sample may take this long. */
+const NAV_SAMPLE_TIMEOUT_MS = 2_000;
+/**
+ * Request types that can still add content to the top document: the document
+ * itself, scripts, and fetch/XHR (webRequest reports both as xmlhttprequest).
+ * Images, fonts, media, beacons and iframes (ads) don't change its text, and a
+ * hanging one must not hold the wait.
+ */
+const NAV_CONTENT_TYPES = new Set(["main_frame", "script", "xmlhttprequest"]);
+
+/**
+ * Start counting the tab's in-flight requests. Listeners are added per watch
+ * and removed in stopNetworkWatch, so idle tabs cost nothing.
+ * @param {number} tabId
+ */
+function startNetworkWatch(tabId) {
+  const inflight = new Map();
+  const filter = { urls: ["<all_urls>"], tabId };
+  const onStart = (d) => {
+    if (NAV_CONTENT_TYPES.has(d.type)) inflight.set(d.requestId, Date.now());
   };
+  const onEnd = (d) => {
+    inflight.delete(d.requestId);
+  };
+  const watch = { tabId, inflight, onStart, onEnd, active: false };
+  try {
+    chrome.webRequest.onBeforeRequest.addListener(onStart, filter);
+    chrome.webRequest.onCompleted.addListener(onEnd, filter);
+    chrome.webRequest.onErrorOccurred.addListener(onEnd, filter);
+    watch.active = true;
+  } catch (err) {
+    // Without webRequest the wait falls back to the DOM-only check.
+    addLog("warn", `navigate: network watch unavailable: ${err.message}`);
+  }
+  return watch;
+}
+
+function stopNetworkWatch(watch) {
+  if (watch.active) {
+    chrome.webRequest.onBeforeRequest.removeListener(watch.onStart);
+    chrome.webRequest.onCompleted.removeListener(watch.onEnd);
+    chrome.webRequest.onErrorOccurred.removeListener(watch.onEnd);
+  }
+}
+
+/** Requests younger than NAV_LONG_REQUEST_MS (the ones that count) and the rest. */
+function countInflight(watch, now) {
+  let open = 0;
+  let long = 0;
+  for (const start of watch.inflight.values()) {
+    if (now - start < NAV_LONG_REQUEST_MS) open++;
+    else long++;
+  }
+  return { open, long };
+}
+
+/**
+ * One synchronous look at the tab's top document: readyState, time origin
+ * (identifies the document) and a cheap size signature of the DOM.
+ * Resolves null when the tab can't be scripted (edge://, PDF viewer, an error
+ * page) or the renderer doesn't answer in time.
+ * @param {number} tabId
+ * @returns {Promise<{ready: string, origin: number, sig: string} | null>}
+ */
+function sampleDocument(tabId) {
+  const code =
+    "({ready: document.readyState, origin: performance.timeOrigin," +
+    " sig: document.getElementsByTagName('*').length + ':' +" +
+    " (document.body ? document.body.textContent.length : 0)})";
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), NAV_SAMPLE_TIMEOUT_MS);
+    try {
+      chrome.tabs.executeScript(tabId, { code, runAt: "document_start" }, (res) => {
+        clearTimeout(timer);
+        resolve(chrome.runtime.lastError || !res?.[0] ? null : res[0]);
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Poll until the new document has settled (see the section comment).
+ * @param {number} tabId
+ * @param {number | null} oldOrigin time origin of the document being replaced
+ * @param {{inflight: Map<string, number>}} watch
+ * @returns {Promise<{state: "complete" | "settled" | "timeout", ms: number, pending: number}>}
+ */
+async function waitForSettled(tabId, oldOrigin, watch) {
+  const t0 = Date.now();
+  let lastSig = null;
+  let quietSince = 0;
+  let tabComplete = false;
+  let lastReady = null;
+
+  // tabs.onUpdated "complete" also covers pages executeScript can't read.
+  const onUpdated = (id, info) => {
+    if (id === tabId && info.status === "complete") tabComplete = true;
+    else if (id === tabId && info.status === "loading") tabComplete = false;
+  };
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  try {
+    while (Date.now() - t0 < NAV_MAX_WAIT_MS) {
+      const doc = await sampleDocument(tabId);
+      const now = Date.now();
+      const { open, long } = countInflight(watch, now);
+      const isNew = doc && doc.origin !== oldOrigin;
+
+      if (doc) lastReady = isNew ? doc.ready : lastReady;
+      if (!doc || !isNew) {
+        // An unscriptable page, or a same-document navigation (a #fragment)
+        // that never creates a new document: only the load event ends the
+        // wait. The elapsed-time guard skips a "complete" left over from the
+        // old document before the new navigation reported "loading".
+        if (tabComplete && now - t0 > 1_000) return { state: "complete", ms: now - t0, pending: long };
+      } else if (doc.ready !== "loading") {
+        if (doc.sig !== lastSig || open > 0) {
+          lastSig = doc.sig;
+          quietSince = now;
+        }
+        const quiet = now - quietSince;
+        if (doc.ready === "complete" && quiet >= NAV_QUIET_COMPLETE_MS) {
+          return { state: "complete", ms: now - t0, pending: long };
+        }
+        if (quiet >= NAV_QUIET_INTERACTIVE_MS) {
+          return { state: "settled", ms: now - t0, pending: long };
+        }
+      }
+      await new Promise((r) => setTimeout(r, NAV_POLL_MS));
+    }
+    // A loaded page that never goes quiet (polling, tickers) is still loaded.
+    const { open, long } = countInflight(watch, Date.now());
+    if (lastReady === "complete") return { state: "complete", ms: Date.now() - t0, pending: open + long };
+    return { state: "timeout", ms: Date.now() - t0, pending: open + long };
+  } finally {
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+  }
 }
 
 async function handleFormInput(params) {

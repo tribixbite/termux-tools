@@ -731,7 +731,10 @@ const MCP_TOOLS: McpTool[] = [
   },
   {
     name: "navigate",
-    description: "Navigate to a URL, or go forward/back in browser history.",
+    description:
+      "Navigate to a URL, or go forward/back in browser history. Returns once the new page is past " +
+      "DOMContentLoaded and quiet (no script or fetch/XHR request in flight, DOM unchanged for 1 s), " +
+      "or on the load event, at most 15 s. Content a page only fetches after a timer can still be missing.",
     inputSchema: {
       type: "object",
       properties: {

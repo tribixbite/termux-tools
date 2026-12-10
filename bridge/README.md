@@ -203,6 +203,7 @@ and the last reason).
 
 - A tool call that finds no extension connected now recovers instead of failing at once: it waits for a still-running Edge to reconnect, or starts Edge again when Android has killed it in the background (see "Working while Edge is in the background", item 4). The `503` now carries the reason. `/health` counts relaunches in `cdp.background.edgeRelaunches`
 - The MCP relay waits 70 s for a tool (was 35 s) so it outlasts a relaunch plus the bridge's own 30 s tool timeout
+- `navigate` (extension 1.14.0) no longer waits for the load event alone. It returns once the new page is past DOMContentLoaded and quiet: no script or fetch/XHR request younger than 5 s in flight and no change in the DOM's size for 1 s (0.4 s after the load event). Images, iframes and beacons don't count, so a hanging ad no longer holds it for 15 s; a fetch a script starts after DOMContentLoaded does. A `#fragment` navigation returns on the load event. The 15 s cap is unchanged
 
 ### 1.7.1
 
