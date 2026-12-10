@@ -153,7 +153,7 @@ killing background apps well before swap exhaustion.
 - **Repo**: github.com/openclaw/openclaw (TypeScript/Node, MIT, 501(c)(3))
 - **Install**: `npm install -g openclaw@latest --ignore-scripts` (skips the Node >=24.16 engine gate and the lifecycle scripts). The skipped lifecycle leaves `.openclaw-lifecycle-lock` in the package dir; delete it once. OpenClaw does not recreate it on later runs.
 - **Requires**: Node >=24.16 for `node:sqlite` without the TEXT-truncated-at-NUL bug (nodejs/node#61954). Termux ships 24.9; Termux's Node 24.16+ needs ICU 79, which pulls a broad pacman upgrade.
-- **Runs**: Official glibc `node-v24.22.3-linux-arm64` (30 MB download, 118 MB binary) in `~/.local/lib/glibc-node/`
+- **Runs**: Official glibc `node-v24.22.3-linux-arm64` (30 MB download, 118 MB binary) in `~/.local/lib/glibc-node/`. Install or reinstall everything below with `scripts/install-glibc-node-termux.sh` (sources in `scripts/glibc-node/`).
 - **Wrapper**: `~/.local/bin/openclaw` runs `env -u LD_PRELOAD ld.so node-current --require fix-execpath.cjs --require android-ancestors.cjs openclaw.mjs "$@"`:
   - `ld.so` is exec'd directly rather than through `glibc-runner`, which would split arguments.
   - `fix-execpath.cjs`: under `ld.so`, `process.execPath` is the loader, so `child_process.fork()` would run `ld.so worker.js` ("invalid ELF header"). The preload points it at `glibc-node`, an 11 KB bionic userland-exec wrapper adapted from bun-termux, and forked workers re-enter glibc Node through it.
@@ -161,7 +161,7 @@ killing background apps well before swap exhaustion.
 - **RAM**: ~810 MB PSS (main 714 MB with the gateway embedded + 3 forked workers 18-39 MB). 8 sessions = 6.5 GB; ~3 at most.
 - **Test**: `openclaw chat` TUI reaches `local ready | idle` with all workers running under `glibc-node`; `openclaw status` runs clean and writes `~/.openclaw/logs/`. No model turn run (model shows `unknown`).
 - **Why not simpler**: `glibc-node` as the *main* process still segfaults on `openclaw chat` (exit 139, re-tested after the wrapper rebuild) while forked workers run fine through it. `patchelf`-ing the glibc Node (incl. `glibc-runner -c`) segfaults. bun-termux's shim segfaults Node. Bun itself lacks `node:sqlite`, which OpenClaw requires.
-- **Known gap**: `LD_PRELOAD` (Termux's `libtermux-exec.so`) is removed for the glibc process, so shells OpenClaw spawns don't get termux-exec. Scripts with `#!/usr/bin/env …` or `/bin/sh` shebangs may fail inside its tools.
+- **Known gap**: `LD_PRELOAD` (Termux's `libtermux-exec.so`) must be removed for the glibc process. `fix-execpath.cjs` restores it for children, so shells OpenClaw spawns get termux-exec's shebang rewriting back. A script with a `#!/usr/bin/env …` or `/bin/sh` shebang exec'd *directly* by glibc Node (not through a shell) still fails.
 
 ## Recommendation Tiers
 

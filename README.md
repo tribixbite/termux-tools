@@ -354,6 +354,36 @@ switch `agy` atomically. See [`claude-channel/README.md`](claude-channel/README.
 Run `agy` interactively once to complete Google OAuth. Commands that require the
 agent service, such as `agy models`, remain unavailable until that sign-in.
 
+### glibc Node.js for OpenClaw (`scripts/install-glibc-node-termux.sh`)
+
+Installs the official glibc linux-arm64 Node.js (default 24.22.3, SHA-256 verified
+against nodejs.org's `SHASUMS256.txt`) into `~/.local/lib/glibc-node/`, for tools
+that need a newer Node than Termux ships. OpenClaw needs >=24.16 for `node:sqlite`.
+Termux's bionic Node is 24.9. Sources are in `scripts/glibc-node/`:
+
+- `glibc-node-wrapper.c` - bionic userland-exec wrapper, adapted from bun-on-termux,
+  built with `clang` at install time. `/proc/self/exe` is the wrapper, so
+  `child_process.fork()` children re-enter glibc Node instead of running
+  `ld.so worker.js`.
+- `fix-execpath.cjs` - `--require` preload that points `process.execPath` at the
+  wrapper and restores termux-exec's `LD_PRELOAD` for child processes.
+- `android-ancestors.cjs` - OpenClaw-only preload. Restores OpenClaw's Android
+  exemption from its writable-ancestor check, because glibc Node reports `linux`.
+- `openclaw` - the `~/.local/bin/openclaw` launcher. It execs the glibc loader
+  directly. `glibc-runner` runs `ld.so $@` unquoted and so splits arguments.
+
+```bash
+npm install -g --ignore-scripts openclaw
+scripts/install-glibc-node-termux.sh             # --node-version, --lib-dir, --bin-dir, --no-launcher
+openclaw --version
+```
+
+To upgrade Node, re-run the script with `--node-version <x.y.z>`. It keeps older
+binaries and repoints the `node-current` symlink. All files are replaced by atomic
+rename. The script ends with a `fork()` test that checks arguments with spaces and
+globs pass through unchanged. See `docs/termux-cli-tools-audit.md` for the
+OpenClaw details.
+
 ### Android Secure Prefs Dumper (`scripts/android-secure-prefs-dump`)
 
 Dumps any Android app's `androidx.security.crypto.EncryptedSharedPreferences`

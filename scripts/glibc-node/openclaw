@@ -1,0 +1,28 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# OpenClaw on Termux: needs Node >=24.16 (node:sqlite NUL fix); Termux ships 24.9,
+# so run the official glibc linux-arm64 Node from ~/.local/lib/glibc-node.
+#  - ld.so is exec'd directly (not via glibc-runner, which runs `ld.so $@` unquoted
+#    and so splits arguments containing spaces and expands globs).
+#  - fix-execpath.cjs: child_process.fork() re-enters glibc Node via the
+#    userland-exec wrapper instead of `ld.so worker.js`.
+#  - android-ancestors.cjs: restores OpenClaw's Android exemption from its
+#    writable-ancestor check (glibc Node reports platform "linux").
+# LD_PRELOAD (bionic libtermux-exec.so) must not reach glibc's loader; it is handed
+# over as TERMUX_EXEC_PRELOAD and fix-execpath.cjs restores it for child processes.
+set -euo pipefail
+
+GLIBC_LD_SO="$PREFIX/glibc/lib/ld-linux-aarch64.so.1"
+GLIBC_NODE_DIR="$HOME/.local/lib/glibc-node"
+OPENCLAW_MJS="$PREFIX/lib/node_modules/openclaw/openclaw.mjs"
+
+# Claude Code and some launchers strip LD_PRELOAD; fall back to Termux's default.
+termux_exec="${LD_PRELOAD:-}"
+if [[ -z "$termux_exec" && -f "$PREFIX/lib/libtermux-exec-ld-preload.so" ]]; then
+  termux_exec="$PREFIX/lib/libtermux-exec-ld-preload.so"
+fi
+
+exec env -u LD_PRELOAD TERMUX_EXEC_PRELOAD="$termux_exec" \
+  "$GLIBC_LD_SO" "$GLIBC_NODE_DIR/node-current" \
+  --require "$GLIBC_NODE_DIR/fix-execpath.cjs" \
+  --require "$GLIBC_NODE_DIR/android-ancestors.cjs" \
+  "$OPENCLAW_MJS" "$@"
