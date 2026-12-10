@@ -1,3 +1,35 @@
+# Session handoff — 2026-12-09 (navigate settle, kitesurf idle shutdown)
+
+## Done 2026-12-09
+- `6bb013a` (was `2b3ef1e`): commit message reworded at the user's request (no model name);
+  the 4 commits on top were replayed, none pushed.
+- `c98c56e` feat(ext) 1.14.0: `navigate` returns when the new document (told apart by
+  `performance.timeOrigin`) is past DCL, no script/fetch/XHR younger than 5 s is in flight
+  (webRequest, per navigation) and the DOM size is unchanged for 1 s (0.4 s after load).
+  Images/iframes/media/beacons don't count; `#fragment` ends on load; 15 s cap. Deployed to
+  `/data/local/tmp/cfc-ext` + `chrome.runtime.reload()` (`~/claudetmp/edgeprobe/extreload.mjs`:
+  browser-level CDP, attach to the bg page, `Runtime.runIfWaitingForDebugger` first or
+  evaluate hangs; `getManifest()` still says 1.11.1 after reload, check `typeof waitForSettled`).
+  Verified on Edge with local pages (`~/claudetmp/edgeprobe/nav/`): fetch 1.5 s after DCL +
+  a never-loading image → 2.7 s with the fetched text (was 15 s), fetch chain OK, plain 0.9 s,
+  `#frag` 1.0 s.
+- `a7820bc` kitesurf-mcp idle shutdown (`src/idle.ts`, `KITESURF_IDLE_STOP_MIN`, default 10),
+  engine found in /proc when the pid file is stale, log rotation > 4 MB, lazy puppeteer
+  (93 → 79 MB per session). `test/idle.ts` + `test/e2e.ts` pass. Stopped a 4-day-old orphan
+  engine (pid 24540, stale pid file, 723 MB in swap): swap 5.35 → 4.69 GB.
+- operad has been running the `cfc-bridge` service since 2026-12-05 (pid 26157); the
+  hand-started bridge is gone.
+
+## Open (2026-12-09)
+- Real-site navigate timing not measured: Edge was LMK-killed at 19:00:18 while loading
+  cbsnews in the hidden test tab (load ~10.7, screen dozing), and the bridge rightly refused
+  to relaunch with the screen off. Re-run `node ~/claudetmp/edgeprobe/nav/navtest.mjs <urls>`
+  with the screen on (the test server is `node server.mjs` in that dir, port 18995).
+- Running Claude sessions keep the OLD kitesurf-mcp code (and old cfc MCP description) until
+  they restart; idle shutdown starts working as sessions restart.
+- The repo's `bridge/dist/claude-code-bridge.crx` is still the 1.13.1 CRX (not rebuilt; only
+  matters for a release).
+
 # Session handoff — 2026-12-03 (CFC "must foreground Edge" reports; kitesurf)
 
 ## Findings — why agents had to foreground Edge
@@ -30,9 +62,7 @@
   (usagestats), Termux resumed, CDP reattached, `edgeRelaunches: 1`
   (`~/claudetmp/edgeprobe/relaunch-test.sh`).
 - operad config: new service `cfc-bridge` in `~/.config/tmx/tmx.toml` (http health check on
-  :18963/health). **Takes effect at the next operad daemon start** (no live reload); the
-  live bridge is still the hand-started `node dist/cli.js` (log `~/claudetmp/cfc-bridge.log`).
-  Kill it before starting the service. Backup: session scratchpad `tmx.toml.bak`.
+  :18963/health). Active since the 2026-12-05 daemon start.
 - `~/.claude/skills/cfc-browser-automation.md`: tells agents not to foreground Edge,
   `adb forward` or `nohup` the bridge; explains timers/navigate behavior.
 - `~/.claude/settings.json` `teammateMode` auto → in-process (named Agent spawns were tmux
@@ -41,15 +71,10 @@
 ## Open / TODO
 - Fewer kills would need Edge to hold a foreground service (e.g. a media session) — not done,
   it shows a notification; user decision.
-- `navigate` could return on DOMContentLoaded instead of waiting 15 s for `complete` in
-  hidden tabs (extension change, not done).
-- kitesurf-mcp: the engine started by the MCP keeps running after the session ends (~330 MB
-  idle, ~750 MB after heavy sites) — that memory is what gets Edge killed. Add an idle
-  shutdown (e.g. stop workerd N minutes after the last tool call). # TODO
 - workerd is a third-party no-tcmalloc build (1.20261116.1, sha256-checked, older than the
   engine's pinned 1.20261123.1); the engine bundle is the ghcr image (lags kitesurf main).
 
-## Done — kitesurf (`2b3ef1e`)
+## Done — kitesurf (`6bb013a`, was `2b3ef1e`)
 - Kitesurf runs locally: prebuilt `/opt/kitesurf` from `ghcr.io/cloudflare/kitesurf` arm64
   layers (no Docker, no Bazel) + workerd without tcmalloc under `grun` (official workerd
   aborts: tcmalloc needs a 48-bit VA, this kernel has 39-bit; workerd#5020).
