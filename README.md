@@ -9,7 +9,8 @@ Tools, automation, and infrastructure for running Claude Code sessions on Androi
 Pinned **stable / next** release channels for the AI CLIs on this device, published from
 [`claude-channel/`](claude-channel/README.md) as the `termux-tools` npm package together
 with the self-contained Termux scripts (`pip-tool-install`, `install-ghostty-termux`,
-`migrate-termux`, `threads-dl`, `install-antigravity-termux`).
+`migrate-termux`, `threads-dl`, `install-antigravity-termux`, `install-glibc-node-termux`,
+`install-bun-termux`, `phone-share`).
 
 ```bash
 npm i -g termux-tools

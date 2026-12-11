@@ -13,9 +13,9 @@ set -euo pipefail
 
 # ---------- constants ----------------------------------------------------------
 
-readonly TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+readonly TIMESTAMP
 readonly PREFIX_DIR="/data/data/com.termux/files/usr"
-readonly HOME_DIR="/data/data/com.termux/files/home"
 readonly TERMUX_ROOT="/data/data/com.termux/files"  # parent of ./home and ./usr
 readonly DEFAULT_OUTPUT_PRIMARY="$HOME/storage/shared/Download"
 readonly DEFAULT_OUTPUT_FALLBACK="$HOME"

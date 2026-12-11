@@ -12,6 +12,8 @@ on:
       - 'bridge/tsconfig.json'
       - 'bridge/package.json'
       - 'claude-channel/**'
+      # build.ts stages these shell tools into the package's bin/.
+      - 'scripts/**'
       - '.github/workflows/ci.yml'
   pull_request:
     paths:
@@ -19,6 +21,7 @@ on:
       - 'compat.ts'
       - 'bridge/**'
       - 'claude-channel/**'
+      - 'scripts/**'
 
 jobs:
   build-bridge:
@@ -66,3 +69,12 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Shellcheck the packaged shell tools
+        # Lints the scripts build.ts stages into bin/ (warnings and above; style
+        # notes are left alone). shellcheck is preinstalled on ubuntu-latest.
+        run: |
+          shellcheck --version | head -2
+          shellcheck -S warning bin/glibc-node/openclaw $(for f in bin/*; do
+            [ -f "$f" ] && head -c 64 "$f" | head -1 | grep -q 'bash' && echo "$f"
+          done)

@@ -164,8 +164,11 @@ exec env BUN_INSTALL="$BUN_DIR" BUN_BINARY_PATH="$binary" "$WRAPPER" "\$@"
 EOF
   install_atomic "$WORK/$name" "$BIN_DIR/$name" 0755
   # Smoke test: the CLI must start and print a version through the launcher.
-  local version
-  version="$("$BIN_DIR/$name" --version 2>&1 | head -1)" || die "$name --version failed: $version"
+  # Capture everything, then keep line 1: piping into `head -1` under pipefail could
+  # SIGPIPE a CLI that prints more and fail a working install.
+  local output
+  output="$("$BIN_DIR/$name" --version 2>&1)" || die "$name --version failed: $output"
+  local version="${output%%$'\n'*}"
   log "launcher: $BIN_DIR/$name ($version)"
 }
 

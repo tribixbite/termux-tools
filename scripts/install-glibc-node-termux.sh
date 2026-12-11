@@ -109,7 +109,8 @@ got="$(env -u LD_PRELOAD "$GLIBC_LD_SO" "$NODE_BIN" --version)"
 
 # --- 2. userland-exec wrapper ---------------------------------------------------
 log "building glibc-node"
-clang -O2 -Wall -Werror -DGLIBC_PREFIX="\"$PREFIX/glibc\"" \
+# No -Werror: a newer clang adding a warning must not block the install.
+clang -O2 -Wall -DGLIBC_PREFIX="\"$PREFIX/glibc\"" \
   -o "$WORK/glibc-node" "$SRC_DIR/glibc-node-wrapper.c"
 install_atomic "$WORK/glibc-node" "$LIB_DIR/glibc-node" 0755
 

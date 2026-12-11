@@ -3,19 +3,9 @@
 // bin/ so one npm package ("termux-tools") carries all of them.
 import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { SHELL_TOOL_DATA, SHELL_TOOLS } from "./src/shell-tools";
 
 const CLIS = ["dist/cli.js", "dist/codex-cli.js", "dist/antigravity-cli.js"] as const;
-/** published bin name -> source script in the repo's scripts/ directory */
-const SHELL_TOOLS: Record<string, string> = {
-  "pip-tool-install": "pip-tool-install.sh",
-  "install-ghostty-termux": "install-ghostty-termux.sh",
-  "install-antigravity-termux": "install-antigravity-termux.sh",
-  "install-glibc-node-termux": "install-glibc-node-termux.sh",
-  "install-bun-termux": "install-bun-termux.sh",
-  "migrate-termux": "migrate-termux.sh",
-  "threads-dl": "threads-dl.mjs",
-  "phone-share": "phone-share.sh",
-};
 
 const out = await Bun.build({
   entrypoints: ["src/cli.ts", "src/codex-cli.ts", "src/antigravity-cli.ts"],
@@ -43,8 +33,6 @@ for (const [name, source] of Object.entries(SHELL_TOOLS)) {
   chmodSync(dest, 0o755);
   console.log(`staged bin/${name} <- scripts/${source}`);
 }
-/** data directories a shell tool reads from beside itself (resolved via readlink -f) */
-const SHELL_TOOL_DATA = ["glibc-node"] as const;
 for (const dir of SHELL_TOOL_DATA) {
   const dest = path.join("bin", dir);
   rmSync(dest, { recursive: true, force: true });
