@@ -1,3 +1,27 @@
+# Session handoff — 2026-12-11 (glibc Node + bun-termux installers, termux-tools 1.2.0)
+
+## Done
+- OpenCode/OpenClaw on Termux; audit `docs/termux-cli-tools-audit.md` corrected and extended
+  with a JS runtime benchmark (`scripts/bench-js-runtimes.mts`).
+- `scripts/install-glibc-node-termux.sh` + `scripts/glibc-node/` (wrapper C source, preloads,
+  `openclaw` launcher) and `scripts/install-bun-termux.sh` (bun-termux build from
+  bun-on-termux, optional SHA-256-verified Bun, `opencode`/`amp` launchers). Both tested on
+  this device, including from a packed tarball through `node_modules/.bin`.
+- termux-tools package: both installers added as bins; the shell-tool table moved to
+  `claude-channel/src/shell-tools.ts` with `shell-tools.test.ts` (80 tests). CI now runs on
+  `scripts/**` changes and shellchecks the staged shell tools at warning level.
+- Version bumped to 1.2.0. Not tagged: tag `termux-tools-v1.2.0` to publish.
+
+## Open
+- No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
+- Pi fails on Bun 1.3.10 (undici `markAsUncloneable`).
+- bun-on-termux's `make install` cp's over the live bun-termux/shim (crash risk for running
+  Bun processes); its README still says the plain `glibc-runner` route works for prompts.
+- No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
+- An Amp self-update may restore `~/.local/bin/amp` as a symlink to the raw glibc binary;
+  re-run `install-bun-termux`.
+- The stray `./~/.bun` cache dir at the repo root (from the old literal-`~` bunfig path) is untracked junk.
+
 # Session handoff — 2026-12-09 (navigate settle, kitesurf idle shutdown)
 
 ## Done 2026-12-09
