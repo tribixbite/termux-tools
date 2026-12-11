@@ -384,6 +384,27 @@ rename. The script ends with a `fork()` test that checks arguments with spaces a
 globs pass through unchanged. See `docs/termux-cli-tools-audit.md` for the
 OpenClaw details.
 
+### bun-termux and Bun CLI launchers (`scripts/install-bun-termux.sh`)
+
+Installs [bun-on-termux](https://github.com/tribixbite/bun-on-termux)'s `bun-termux`
+userland-exec wrapper and `bun-shim.so`. Any Bun-compiled glibc CLI then runs with
+working child processes: `env BUN_BINARY_PATH=<binary> ~/.bun/bin/bun-termux`. The
+script builds both from `~/git/bun-on-termux`, or from a shallow clone if that checkout
+is absent. It installs them by atomic rename, because every running Bun process,
+Claude Code included, has them mapped. bun-on-termux's own `make install` copies over
+them in place. The script also writes `~/.local/bin/opencode` and `~/.local/bin/amp`
+launchers for any installed OpenCode or Amp, and smoke-tests each with `--version`.
+
+```bash
+scripts/install-bun-termux.sh                       # launchers; build only if missing
+scripts/install-bun-termux.sh --rebuild             # rebuild bun-termux + shim from source
+scripts/install-bun-termux.sh --bun-version 1.3.10  # also install Bun as ~/.bun/bin/buno (SHA-256 verified)
+```
+
+`bench-js-runtimes.mts` compares Termux's Node, the glibc Node and Bun on startup,
+CPU, fs and spawn workloads: `node scripts/bench-js-runtimes.mts`. Results are in
+`docs/termux-cli-tools-audit.md`.
+
 ### Android Secure Prefs Dumper (`scripts/android-secure-prefs-dump`)
 
 Dumps any Android app's `androidx.security.crypto.EncryptedSharedPreferences`

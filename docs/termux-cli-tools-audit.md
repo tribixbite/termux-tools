@@ -90,6 +90,41 @@ Available RAM: ~3.2 GB (fluctuates with other apps).
 streaming model responses will add 20-50+ MB per session. Android LMK will start
 killing background apps well before swap exhaustion.
 
+## JS runtime performance: Termux Node vs glibc Node vs bun-termux
+
+`node scripts/bench-js-runtimes.mts --rounds 7` runs the same workloads under each runtime
+and reports medians. Rounds are interleaved so load drift hits all three alike. The box
+was busy (load average 10.5 on 8 CPUs: 8 Claude Code sessions plus X11), so treat
+differences under ~15% as noise.
+
+| Test | node-bionic (Termux v24.9.0) | node-glibc (v24.22.3 via ld.so) | bun-termux (Bun 1.3.10) |
+|---|---:|---:|---:|
+| startup `-e 0` (spawn to exit) | 98.3 ms | 45.8 ms | 30.9 ms |
+| json (100k objs x3) | 295.4 ms | 186.6 ms | 142.5 ms |
+| regex (100k lines x5) | 28.8 ms | 22.2 ms | 22.5 ms |
+| sort (1M floats) | 428.3 ms | 438.9 ms | 213.2 ms |
+| sha256 (50k x 1 KB) | 92.8 ms | 58.0 ms | 38.5 ms |
+| fib(32) | 21.7 ms | 21.5 ms | 13.1 ms |
+| statSync (20k) | 30.1 ms | 25.7 ms | 32.1 ms |
+| readFileSync 1 file (10k) | 59.4 ms | 50.4 ms | 42.4 ms |
+| readdirSync `$PREFIX/bin` (200) | 141.3 ms | 137.8 ms | 107.0 ms |
+| spawnSync `true` (per call) | 15.2 ms | 10.6 ms | 8.0 ms |
+| RSS idle (MB) | 65.7 | 66.0 | 36.0 |
+
+- **The wrappers cost little.** bun-termux's userland exec still starts Bun 3x faster
+  than Termux's Node. Spawning through the shim's `execve` hook is the fastest of the three.
+  `statSync` is the only test where the shim's interception shows: Bun is ~25% slower
+  than glibc Node there.
+- **glibc Node beats Termux's Node** on startup (2x), JSON (1.6x) and sha256 (1.6x),
+  with the same RSS. This compares 24.22 with 24.9 as well as glibc with bionic, so
+  the cause is not isolated.
+- **Real CLI, same code:** Pi 1.9.0 `--version` (5 runs) took 284-403 ms on Termux Node
+  and 177-255 ms on glibc Node. Pi does not run on Bun 1.3.10: undici's
+  `webidl.util.markAsUncloneable is not a function`. Pi on glibc Node is untested beyond `--version`.
+- **No other agent can be compared across runtimes.** OpenCode, Amp and omp are Bun
+  single-file executables. OpenClaw needs `node:sqlite` (absent in Bun) and Node >=24.16
+  (above Termux's 24.9).
+
 ## Detailed Findings
 
 ### fx 0.0.20 — tiny native coding agent (Vercel Labs)
@@ -124,7 +159,7 @@ killing background apps well before swap exhaustion.
 
 - **Repo**: Not public (org: github.com/ampcode)
 - **Install**: `curl -fsSL https://ampcode.com/install.sh | bash` (detects linux-arm64)
-- **Runs**: Bun-compiled glibc binary. `env BUN_BINARY_PATH=~/.amp/bin/amp ~/.bun/bin/bun-termux` (quoting-safe); `glibc-runner ~/.amp/bin/amp` also starts it but splits arguments.
+- **Runs**: Bun-compiled glibc binary. `~/.local/bin/amp` launcher (written by `scripts/install-bun-termux.sh`) runs `env BUN_BINARY_PATH=~/.amp/bin/amp ~/.bun/bin/bun-termux "$@"`. Amp's installer had made `~/.local/bin/amp` a symlink to the raw glibc binary, which doesn't start on Termux; an Amp self-update may recreate that symlink, and re-running the script restores the launcher. `glibc-runner ~/.amp/bin/amp` also starts it but splits arguments.
 - **RAM**: 152 MB idle (PSS 152 MB). 1.2 GB for 8 sessions — feasible but tight with other apps.
 - **Test**: Full CLI with orbs, login prompt, threads, services
 - **Notes**: 150 MB binary. Closed-source. Needs Amp account. Supports self-hosted orbs and cloud execution.

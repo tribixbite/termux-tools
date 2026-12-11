@@ -41,7 +41,8 @@ BIN_DIR="$HOME/.local/bin"
 INSTALL_LAUNCHER=1
 CURL_BIN="$PREFIX/bin/curl"   # bypass any exported shell wrapper
 GLIBC_LD_SO="$PREFIX/glibc/lib/ld-linux-aarch64.so.1"
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/glibc-node"
+# Resolve symlinks: npm installs this script as a symlink in node_modules/.bin.
+SRC_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/glibc-node"
 
 die() { echo "[ERROR] $*" >&2; exit 1; }
 log() { echo "[glibc-node] $*"; }

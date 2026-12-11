@@ -28,6 +28,8 @@
     "pip-tool-install": "bin/pip-tool-install",
     "install-ghostty-termux": "bin/install-ghostty-termux",
     "install-antigravity-termux": "bin/install-antigravity-termux",
+    "install-glibc-node-termux": "bin/install-glibc-node-termux",
+    "install-bun-termux": "bin/install-bun-termux",
     "migrate-termux": "bin/migrate-termux",
     "threads-dl": "bin/threads-dl",
     "phone-share": "bin/phone-share"

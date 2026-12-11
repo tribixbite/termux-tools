@@ -138,6 +138,8 @@ Also installed as commands by this package (the same files as `scripts/` in the 
 | `pip-tool-install <pkg>` | Install a C-extension Python CLI into an isolated python3.12 venv (uv cannot build these on Termux) |
 | `install-ghostty-termux` | Source-build the GTK4 Ghostty terminal for termux-x11 |
 | `install-antigravity-termux` | The original one-shot Antigravity installer; `agx` supersedes it for upgrades |
+| `install-glibc-node-termux` | Official glibc Node.js (SHA-256 verified) + userland-exec wrapper so `fork()` works, and the `openclaw` launcher |
+| `install-bun-termux` | Build bun-termux from [bun-on-termux](https://github.com/tribixbite/bun-on-termux), optionally install a Bun version, write `opencode`/`amp` launchers |
 | `migrate-termux backup\|restore` | Clone a Termux install to another device |
 | `threads-dl <url>` | Download public Threads videos (no yt-dlp extractor exists) |
 | `phone-share setup\|start\|stop\|status` | Serve Termux home + shared storage (port 8022) and, via wireless ADB/Shizuku, `Android/data` (port 8023) as SFTP drives a PC can mount (Windows: WinFsp + SSHFS-Win) |
