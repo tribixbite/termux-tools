@@ -10,13 +10,14 @@
 - termux-tools package: both installers added as bins; the shell-tool table moved to
   `claude-channel/src/shell-tools.ts` with `shell-tools.test.ts` (80 tests). CI now runs on
   `scripts/**` changes and shellchecks the staged shell tools at warning level.
-- Version bumped to 1.2.0. Not tagged: tag `termux-tools-v1.2.0` to publish.
+- Released 1.2.0: tag `termux-tools-v1.2.0`, on npm with both installers, GitHub release created.
+- bun-on-termux `ade4048`: `make install`, `setup.sh` and `download-official-bun.sh` now
+  replace bun-termux / bun-shim.so / buno by rename (were cp-in-place, crashing live Bun processes).
 
 ## Open
 - No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
 - Pi fails on Bun 1.3.10 (undici `markAsUncloneable`).
-- bun-on-termux's `make install` cp's over the live bun-termux/shim (crash risk for running
-  Bun processes); its README still says the plain `glibc-runner` route works for prompts.
+- bun-on-termux's README still says the plain `glibc-runner` route works for prompts.
 - No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
 - An Amp self-update may restore `~/.local/bin/amp` as a symlink to the raw glibc binary;
   re-run `install-bun-termux`.
