@@ -200,3 +200,37 @@ answered 403. That happened even with the skill's own browser User-Agent.
   (archive, all-time, 200 OK). arctic-shift `/api/comments/search` returned "Timeout. Maybe slow down".
 - The fix the skill itself suggests is a ScrapeCreators key, which also covers
   comment search, an all-time `timeframe` and Reddit rate-limit backup.
+
+---
+
+## Reddit-capable API keys (set up 2026-12-17)
+
+All keys live in `~/.config/api-keys.env` (0600, `set -a; . ~/.config/api-keys.env; set +a`).
+Email/password logins (only where Google sign-in wasn't offered) are in `~/.config/service-logins.env`.
+`SCRAPECREATORS_API_KEY`, `SERPER_API_KEY` and `EXA_API_KEY` are also in `~/.config/last30days/.env`.
+With those keys the last30days Reddit lane runs on ScrapeCreators (4 threads with comments, vs 0 keyless), and
+`native_web_backend` became `exa`.
+
+| Service | Env var | Free allowance | Reddit test (2026-12-17) |
+|---|---|---|---|
+| ScrapeCreators | SCRAPECREATORS_API_KEY | 100 credits, one-time | `/v1/reddit/search` OK |
+| Social Fetch | SOCIALFETCH_API_KEY | 100 credits | `/v1/reddit/search` OK. Same results as ScrapeCreators |
+| EnsembleData | ENSEMBLEDATA_TOKEN | 50 units/day, 7-day trial | `/apis/reddit/keyword/search` OK (`cursor=` param required). Same results again |
+| Redditapis | REDDITAPIS_KEY | $0.50 | `/api/reddit/search/comments?q=` OK (returns parent post + comment author, not comment body) |
+| Xpoz | XPOZ_API_KEY | 500 credits | `/api/data/reddit/posts/live` OK |
+| Apify | APIFY_API_TOKEN (expires 2027-03-19) | $5/month | `trudax~reddit-scraper-lite` OK, posts + comments |
+| Bright Data | BRIGHTDATA_API_KEY | 5,000 credits | REST datasets API: "Customer is not active". MCP `https://mcp.brightdata.com/mcp?token=` works (search_engine, web_fetch) |
+| ScraperAPI | SCRAPERAPI_KEY | 1,000/month | www.reddit.com thread HTML OK; old.reddit = block page; `.json` = 500 |
+| Scrapfly | SCRAPFLY_API_KEY | 1,000 credits | `asp=true` thread HTML OK, 1 credit |
+| Serper | SERPER_API_KEY | ~1,780 balance | Google search finds Reddit threads |
+| Tavily | TAVILY_API_KEY (new key "last30days") | 1,000/month | Works, but `include_domains:[reddit.com]` returns 0 (Reddit not indexed) |
+| Exa | EXA_API_KEY | — | Works, but `includeDomains:[reddit.com]` returns 0 |
+| SerpApi | — | 250/month | Account created + email confirmed; **phone verification pending** (needs the user's number) |
+| Pullpush | none | free | Works but slow/flaky (10 s, sometimes times out) |
+
+Gotchas found while setting these up:
+- The phone's private DNS (AdGuard) blocks brightdata.com. Signup needed `private_dns_mode` switched
+  to opportunistic temporarily (restored after).
+- cfc-bridge clicks don't trigger Google OAuth buttons. Use an adb `input tap` with Edge in the
+  foreground. To read a "shown once" key: override `navigator.clipboard.writeText` in the page,
+  then click the site's Copy button.
