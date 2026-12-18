@@ -225,7 +225,7 @@ With those keys the last30days Reddit lane runs on ScrapeCreators (4 threads wit
 | Serper | SERPER_API_KEY | ~1,780 balance | Google search finds Reddit threads |
 | Tavily | TAVILY_API_KEY (new key "last30days") | 1,000/month | Works, but `include_domains:[reddit.com]` returns 0 (Reddit not indexed) |
 | Exa | EXA_API_KEY | — | Works, but `includeDomains:[reddit.com]` returns 0 |
-| SerpApi | — | 250/month | Account created + email confirmed; **phone verification pending** (needs the user's number) |
+| SerpApi | SERPAPI_API_KEY | 250/month | Google `site:reddit.com` OK (phone-verified 2026-12-17) |
 | Pullpush | none | free | Works but slow/flaky (10 s, sometimes times out) |
 
 Gotchas found while setting these up:
@@ -234,3 +234,5 @@ Gotchas found while setting these up:
 - cfc-bridge clicks don't trigger Google OAuth buttons. Use an adb `input tap` with Edge in the
   foreground. To read a "shown once" key: override `navigator.clipboard.writeText` in the page,
   then click the site's Copy button.
+
+Reusable CLI over all of these: `~/.claude/skills/reddit-research/reddit.ts` (search / google / thread / credits with provider fallback). `~/.secrets` now sources `~/.config/api-keys.env`.
