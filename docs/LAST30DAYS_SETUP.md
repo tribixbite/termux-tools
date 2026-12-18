@@ -182,3 +182,21 @@ nor the last30days run surfaced it. Root causes:
 
 These are captured here so a future run (or a maintainer patching the skill's
 Step 0.55 category table) can apply them.
+
+---
+
+## Reddit lane status (2026-12-17)
+
+No `SCRAPECREATORS_API_KEY`, so Reddit runs only on the keyless pipeline
+(`reddit_keyless.py`): `search.rss` discovery → shreddit listing/comment
+partials → arctic-shift score backfill. The July meshtastic run got 17 threads
+this way. On 2026-12-17 it returned **0 threads**. `search.rss` answered
+429/404, the shreddit `/svc` comment endpoint answered 403, and `search.json`
+answered 403. That happened even with the skill's own browser User-Agent.
+- `reddit_rss.py` hardcodes `t=month` in every feed URL, so `--days 365` does
+  **not** widen Reddit discovery. Evergreen product-review questions get nothing
+  from this lane even when it isn't throttled.
+- Keyless fallback that still answered: `https://api.pullpush.io/reddit/search/{comment,submission}/?q=...`
+  (archive, all-time, 200 OK). arctic-shift `/api/comments/search` returned "Timeout. Maybe slow down".
+- The fix the skill itself suggests is a ScrapeCreators key, which also covers
+  comment search, an all-time `timeframe` and Reddit rate-limit backup.
