@@ -227,6 +227,8 @@ With those keys the last30days Reddit lane runs on ScrapeCreators (4 threads wit
 | Exa | EXA_API_KEY | — | Works, but `includeDomains:[reddit.com]` returns 0 |
 | SerpApi | SERPAPI_API_KEY | 250/month | Google `site:reddit.com` OK (phone-verified 2026-12-17) |
 | Pullpush | none | free | Works but slow/flaky (10 s, sometimes times out) |
+| AnyAPI (added 2026-12-18) | ANYAPI_API_KEY | ~$0.10 wallet, no card | `POST /v1/run/reddit.search` $0.00035, `reddit.search_comments` $0.0028, `reddit.post_comments` $0.0005/page (flat, `parentId`; `pages` ≤10 paged server-side). Balance: `GET /v1/balance` |
+| Scavio (added 2026-12-18) | SCAVIO_API_KEY | 50 one-time credits, no card | `POST /api/v1/reddit/search` and `/search/comments` OK, 1 credit each; post search takes only `query`. Usage: `GET /api/v1/usage` |
 
 Gotchas found while setting these up:
 - The phone's private DNS (AdGuard) blocks brightdata.com. Signup needed `private_dns_mode` switched
@@ -234,5 +236,22 @@ Gotchas found while setting these up:
 - cfc-bridge clicks don't trigger Google OAuth buttons. Use an adb `input tap` with Edge in the
   foreground. To read a "shown once" key: override `navigator.clipboard.writeText` in the page,
   then click the site's Copy button.
+
+Official Reddit Data API (checked 2026-12-18 against Reddit's Data API Wiki, Responsible Builder Policy and
+/dev/api, fetched via ScraperAPI): OAuth is mandatory and unauthenticated traffic "will be blocked"; new clients need
+explicit approval (form, no self-serve app creation), so a keyless or self-registered call can't be fixed. Free
+tier, if approved: 100 QPM per client id (`X-Ratelimit-*` headers). `/search` `type` is only `sr,link,user` (no
+comment search). Big threads page via `/comments/{article}?limit=&depth=` plus `/api/morechildren`
+(`link_id`, `children` ≤100 ids, one request at a time).
+
+Thread completeness on a 73-comment thread (2026-12-18): redditapis `/comments/expanded` 72 (reports
+`expansion.complete`), AnyAPI 47 with 5 pages, ScrapeCreators 46 with 3 cursor pages (nested `replies.more`
+not followed), Social Fetch 45 with 2 pages. ScrapeCreators `post/comments` with `trim=true` returned an empty
+post for this thread, so the CLI no longer sends `trim`.
+
+Candidates checked but not set up (2026-12-18): fetcher.sh ($0.002/call, crypto-only top-up), StableSocial
+(x402 wallet; resells Data365/ScrapeCreators), reddapi.dev (3 calls/week free, semantic index, no threads),
+SocialKit (no Reddit search or comments), BrowserAct (browser-template workflows), Fiber AI (card required,
+no Reddit endpoints in its API docs).
 
 Reusable CLI over all of these: `~/.claude/skills/reddit-research/reddit.ts` (search / google / thread / credits with provider fallback). `~/.secrets` now sources `~/.config/api-keys.env`.
