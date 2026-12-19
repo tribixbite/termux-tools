@@ -13,11 +13,14 @@
 - Released 1.2.0: tag `termux-tools-v1.2.0`, on npm with both installers, GitHub release created.
 - bun-on-termux `ade4048`: `make install`, `setup.sh` and `download-official-bun.sh` now
   replace bun-termux / bun-shim.so / buno by rename (were cp-in-place, crashing live Bun processes).
+- bun-on-termux `5b72dbc`: a failed atomic install deletes its temp file and exits non-zero;
+  docs say `grun` is for `--version` checks only; setup.sh no longer claims a grun fallback.
 
 ## Open
 - No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
 - Pi fails on Bun 1.3.10 (undici `markAsUncloneable`).
-- bun-on-termux's README still says the plain `glibc-runner` route works for prompts.
+- bun-on-termux `wrappers/bun-minimal` (repo file, not installed by setup.sh) still runs Bun via grun.
+- Edge Canary memory audit (>1 GB with 5 tabs) in progress.
 - No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
 - An Amp self-update may restore `~/.local/bin/amp` as a symlink to the raw glibc binary;
   re-run `install-bun-termux`.
