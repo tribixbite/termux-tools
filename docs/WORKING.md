@@ -28,7 +28,9 @@
   bundle install.sh tested against Saga 2 from the unzipped patched zip.
   Installed: S25U (154 dbg -> 162, in place, --no-launch; extension reconnected to the bridge after
   Edge restarted itself), Saga 1 .202 (160 dbg -> 162, --no-launch, extension not yet observed:
-  another session's Chrome was in front), Saga 2 .83 (160 -> 162, extension verified over CDP).
+  another session's Chrome was in front), Saga 2 .83 (160 -> 162, extension verified over CDP),
+  Pixel 11 Pro .168 (154 dbg without CFC -> 162 + CFC files/debug_app, --no-launch; another session
+  is working on that phone; it was reachable only via `adb -P 5038 connect`).
 - Passkeys / USB security keys: our re-signed Edge gets NotAllowedError on Android 13 and 17. GMS
   logs `FidoBrowserApiChimeraService ... Rejecting browser request ... hash of the certificate
   (98155B42...E502) is not recognised`; Edge 162 still calls the privileged FIDO2 API (no CredMan
@@ -59,9 +61,9 @@
   `EdgeDiscoverFeed` and `msEdgeMobileBingNotification` are absent from 160's lib and dex (no-ops).
 - Pending user decision: switch devices to the stock (Microsoft-signed) bundle for passkeys; changing
   signature uninstalls Edge (data loss) on each device.
-- Not done yet (devices busy or offline 2026-12-20 07:15): Note10+ .111 and Pixel 8 Pro .210 (another
-  session's kbbench / Minecraft in front; no Edge installed), Pixel 11 Pro .168 (not reachable, has
-  debuggable 154 without CFC). GrapheneOS (Pixel 8 Pro) never reads the flags file, so CFC can't load there.
+- Not done yet (busy 2026-12-20 07:15): Note10+ .111 and Pixel 8 Pro .210 (another session's kbbench /
+  Minecraft in front; no Edge installed; a fresh install also needs Edge's first-run screens tapped before
+  CFC loads). GrapheneOS (Pixel 8 Pro) never reads the flags file, so CFC can't load there.
 - A non-debuggable Edge opens its DevTools socket only once an Edge window starts; started in the
   background (after install) the bridge reports "no working DevTools socket" until then.
 - Bridge session pruning on tab close not tested end to end (tabs can't be created while the phone
