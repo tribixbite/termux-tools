@@ -912,14 +912,29 @@ class CdpManager {
     // With another app in front it would capture that app and return it as the
     // page, so refuse instead. `final` tells the /tool handler not to forward
     // to the extension, which cannot capture on Android and would only time out.
+    // When Edge is not in front, bring it forward (am start from adb is not
+    // subject to background-activity-launch limits, unlike CDP's
+    // Page.bringToFront), capture, then return to the previous app. A
+    // non-debuggable Edge's DevTools socket can stop answering while Edge sits
+    // in the background (seen on GrapheneOS, Edge 162), which is when this
+    // path runs. Not while the screen is off, locked or in a call.
+    let restore: ReturnType<CdpManager["readDeviceState"]> | null = null;
     try {
       const focus = runSync(adb("shell", "dumpsys", "window"), { timeoutMs: 3000 });
       const focusLine = focus.stdout.toString().split("\n").find((l) => l.includes("mCurrentFocus")) ?? "";
       if (focus.exitCode === 0 && !focusLine.includes("com.microsoft.emmx.canary")) {
-        return {
-          error: "Screenshot not available: CDP capture failed and Edge is not the foreground app, so ADB screencap would capture a different app",
-          final: true,
-        };
+        const state = this.readDeviceState();
+        const blocked = !state.awake ? "the screen is off" : state.keyguard ? "the phone is locked"
+          : state.inCall ? "a phone call is active" : "";
+        if (blocked) {
+          return {
+            error: `Screenshot not available: CDP capture failed and Edge is not the foreground app (${blocked}, so it was not brought forward)`,
+            final: true,
+          };
+        }
+        runSync(adb("shell", "am", "start", "-n", "com.microsoft.emmx.canary/com.microsoft.ruby.Main"), { timeoutMs: 5000 });
+        await new Promise((r) => setTimeout(r, EDGE_ACTIVITY_SETTLE_MS));
+        restore = state;
       }
     } catch { /* focus unknown — fall through to the capture */ }
     try {
@@ -937,6 +952,7 @@ class CdpManager {
         }
       }
     } catch { /* ADB not available — continue */ }
+    finally { if (restore) this.refocus(restore, "screencap screenshot"); }
 
     return { error: "Screenshot not available (CDP Page.captureScreenshot failed and ADB screencap failed)" };
   }
@@ -1185,11 +1201,19 @@ class CdpManager {
   private refocus(previous: { focus: string | null; taskPackage: string | null }, why: string): void {
     const edge = "com.microsoft.emmx.canary";
     if (previous.taskPackage && previous.taskPackage !== edge) {
-      const launch = runSync(adb("shell", "monkey", "-p", previous.taskPackage, "-c", "android.intent.category.LAUNCHER", "1"),
-        { timeoutMs: 8000 });
-      if (launch.exitCode === 0 && !/No activities found|aborted/i.test(launch.stdout.toString())) {
-        log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
-        return;
+      // Not `monkey -p <pkg> -c LAUNCHER 1`: monkey changes the rotation lock.
+      // Resolve the launcher activity and start it with the launcher intent,
+      // which resumes the existing task the way a home-screen tap does.
+      const resolved = runSync(adb("shell", "cmd", "package", "resolve-activity", "--brief",
+        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", previous.taskPackage),
+        { timeoutMs: 5000 }).stdout.toString().trim().split("\n").pop() ?? "";
+      if (/^\S+\/\S+$/.test(resolved)) {
+        const launch = runSync(adb("shell", "am", "start", "-a", "android.intent.action.MAIN",
+          "-c", "android.intent.category.LAUNCHER", "-n", resolved), { timeoutMs: 8000 });
+        if (launch.exitCode === 0 && !/Error/.test(launch.stdout.toString() + launch.stderr.toString())) {
+          log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
+          return;
+        }
       }
     }
     if (!previous.focus || previous.focus.startsWith(`${edge}/`)) return;
