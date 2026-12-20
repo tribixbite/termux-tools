@@ -280,7 +280,8 @@ ${LOCAL_BIN}/grun-pkgconf --modversion libfyaml >/dev/null 2>&1 || {
 }
 
 # GTK 4.16.6 (newer 4.16.x reference glib 2.84 functions; gpkg has 2.82)
-${LOCAL_BIN}/grun-pkgconf --modversion gtk4 2>/dev/null | grep -q "^${GTK_VERSION}\$" || \
+# Here-string, not a pipe: under pipefail grep -q can SIGPIPE the writer (SC2337).
+grep -q "^${GTK_VERSION}\$" <<<"$(${LOCAL_BIN}/grun-pkgconf --modversion gtk4 2>/dev/null)" || \
   build_meson gtk "${GTK_VERSION}" \
     "https://download.gnome.org/sources/gtk/4.16/gtk-${GTK_VERSION}.tar.xz" \
     "gtk-${GTK_VERSION}.tar.xz" \
@@ -293,7 +294,7 @@ ${LOCAL_BIN}/grun-pkgconf --modversion gtk4 2>/dev/null | grep -q "^${GTK_VERSIO
     -Df16c=disabled -Dsysprof=disabled -Dtracker=disabled -Dcolord=disabled
 
 # libadwaita 1.5.4 (with appstream stripped; gpkg has none)
-if ! ${LOCAL_BIN}/grun-pkgconf --modversion libadwaita-1 2>/dev/null | grep -q "^${LIBADWAITA_VERSION}\$"; then
+if ! grep -q "^${LIBADWAITA_VERSION}\$" <<<"$(${LOCAL_BIN}/grun-pkgconf --modversion libadwaita-1 2>/dev/null)"; then
   log "Building libadwaita ${LIBADWAITA_VERSION} (appstream stripped)"
   cd "${BUILD_DIR}"
   rm -rf "libadwaita-${LIBADWAITA_VERSION}"

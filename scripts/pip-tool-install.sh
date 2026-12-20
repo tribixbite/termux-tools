@@ -67,7 +67,8 @@ if [ -n "$extras" ]; then
 fi
 # termux_pkg_for <pip-name>: print the Termux package name if one exists.
 termux_pkg_for() {
-  local pkgname="python-$(printf '%s' "$1" | tr 'A-Z_.' 'a-z--')"
+  local pkgname
+  pkgname="python-$(printf '%s' "$1" | tr 'A-Z_.' 'a-z--')"
   if command -v apt-cache >/dev/null && apt-cache show "$pkgname" >/dev/null 2>&1; then
     echo "$pkgname"
   elif command -v pacman >/dev/null && pacman -Si "$pkgname" >/dev/null 2>&1; then
