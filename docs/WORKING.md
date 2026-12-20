@@ -88,6 +88,12 @@
   lock_screen_lock_after_timeout=1800000 (setting restored to default); it needs the user's PIN.
 
 ## Open
+- Manifest V2 phase-out (Edge 162 banner on the CFC extension and uBlock Origin): flags list now
+  disables msEdgeExtensionMv2Warning/...DeprecationWarning/...Mv2Deprecate/...ManifestV2Disabled/
+  ...ManifestV2Unsupported and enables msEdgeAllowLegacyMV2Extensions; pushed to the S25U only,
+  takes effect on Edge restart (verify the banner is gone). TODO: port edge-claude-ext to MV3
+  (background page -> service worker, keep the bridge socket alive). The user wants to keep full
+  uBlock Origin (MV2): rely on the switches, then a native patch if Microsoft removes the override.
 - S25U behind: ccx stable 2.1.334 (latest 2.1.353), cdx 0.169.0 (0.179.0), agx 1.5.10 (1.6.1),
   Bun 1.3.10 (1.5.0 tested on the Pixel). npm globals: claude-code 2.1.41 (only the bridge's
   native-host fallback uses it), @openai/codex 0.149 (superseded by cdx), gemini-cli MISSING,
