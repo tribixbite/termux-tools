@@ -444,6 +444,10 @@ class CdpManager {
   private networkEnabledSessions = new Set<string>();
   /** Network request events per sessionId */
   private networkEvents = new Map<string, Array<{ url: string; method: string; statusCode: number; type: string; timestamp: number }>>();
+  /** In-flight Target.attachToTarget calls by targetId, so concurrent callers share one session */
+  private attaching = new Map<string, Promise<string>>();
+  /** Incremented whenever the CDP socket closes; invalidates in-flight attaches */
+  private wsCloseCount = 0;
 
   /** Attempt connection — safe to call multiple times, no-op if already connected */
   async connect(): Promise<boolean> {
@@ -558,6 +562,11 @@ class CdpManager {
         this.ws = null;
         this.sessionMap.clear();
         this.tabTargetMap.clear();
+        // Sessions die with the connection; drop their records.
+        this.wsCloseCount++;
+        this.networkEnabledSessions.clear();
+        this.networkEvents.clear();
+        this.attaching.clear();
         // Immediately reject all in-flight CDP commands so callers don't hang
         // waiting for individual 15s timeouts
         if (this.pending.size > 0) {
@@ -585,6 +594,12 @@ class CdpManager {
               if (data.error) p.reject(new Error(data.error.message));
               else p.resolve(data.result);
             }
+          }
+          // A closed tab or swapped renderer detaches its session; drop our
+          // records of it so the maps track only live sessions.
+          if (data.method === "Target.detachedFromTarget") {
+            const p = data.params as { sessionId?: string; targetId?: string } | undefined;
+            if (p?.sessionId) this.forgetSession(p.sessionId, p.targetId);
           }
           // Handle CDP events (Network responses, etc.)
           if (data.method === "Network.responseReceived") {
@@ -661,23 +676,21 @@ class CdpManager {
         return { error: `CDP: no target found for tab ${tabId ?? "active"}` };
       }
 
-      // Attach to target if not already attached
-      let sessionId = this.sessionMap.get(targetId);
-      if (!sessionId) {
-        const attachResult = await this.sendCommand("Target.attachToTarget", {
-          targetId,
-          flatten: true,
-        }) as { sessionId: string };
-        sessionId = attachResult.sessionId;
-        this.sessionMap.set(targetId, sessionId);
+      const sessionId = await this.attachSession(targetId);
 
-        // Enable Network domain on newly attached sessions for request tracking
-        if (!this.networkEnabledSessions.has(sessionId)) {
-          try {
-            await this.sendCommand("Network.enable", {}, sessionId);
-            this.networkEnabledSessions.add(sessionId);
-          } catch { /* non-critical — network tracking is best-effort */ }
-        }
+      // Enable the Network domain for request tracking (read_network_requests).
+      // Only URL/method/status are read, never bodies, so ask the renderer to
+      // retain no payloads: without limits Chromium keeps up to 10 MB of response
+      // bodies (5 MB per resource) per attached tab on Android, for the session's life.
+      if (!this.networkEnabledSessions.has(sessionId)) {
+        try {
+          await this.sendCommand("Network.enable", {
+            maxTotalBufferSize: 0,
+            maxResourceBufferSize: 0,
+            maxPostDataSize: 0,
+          }, sessionId);
+          this.networkEnabledSessions.add(sessionId);
+        } catch { /* non-critical — network tracking is best-effort */ }
       }
 
       // Execute via Runtime.evaluate
@@ -831,12 +844,7 @@ class CdpManager {
     try {
       const targetId = await this.resolveTarget(tabId);
       if (!targetId) return { error: "No CDP target" };
-      let sessionId = this.sessionMap.get(targetId);
-      if (!sessionId) {
-        const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-        sessionId = attach.sessionId;
-        this.sessionMap.set(targetId, sessionId);
-      }
+      const sessionId = await this.attachSession(targetId);
       await this.sendCommand("Emulation.setDeviceMetricsOverride", {
         width, height, deviceScaleFactor: 0, mobile: true,
       }, sessionId);
@@ -871,12 +879,7 @@ class CdpManager {
       try {
         targetId = await this.resolveTarget(tabId);
         if (targetId) {
-          let sessionId = this.sessionMap.get(targetId);
-          if (!sessionId) {
-            const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-            sessionId = attach.sessionId;
-            this.sessionMap.set(targetId, sessionId);
-          }
+          const sessionId = await this.attachSession(targetId);
           // Wake the renderer so a backgrounded tab can produce a frame. This
           // brings the Edge app forward, so refocus the previous app after.
           const before = this.readDeviceState();
@@ -894,8 +897,13 @@ class CdpManager {
         }
       } catch (err) {
         // Drop the possibly-stale session so the next attempt re-attaches, then
-        // fall back to ADB screencap below.
-        if (targetId) this.sessionMap.delete(targetId);
+        // fall back to ADB screencap below. Detach it too: if it is still alive,
+        // forgetting it alone would leave an orphan session in the renderer.
+        const stale = targetId ? this.sessionMap.get(targetId) : undefined;
+        if (stale) {
+          this.forgetSession(stale, targetId ?? undefined);
+          this.sendCommand("Target.detachFromTarget", { sessionId: stale }).catch(() => { /* already gone */ });
+        }
         log("debug", `CDP: Page.captureScreenshot failed, falling back to ADB screencap — ${(err as Error).message}`);
       }
     }
@@ -950,12 +958,7 @@ class CdpManager {
       ));
       if (candidates.length !== 1) throw new Error("Pen target missing or ambiguous; refresh tabs or supply an exact CDP targetId");
       const targetId = candidates[0].targetId;
-      let sessionId = this.sessionMap.get(targetId);
-      if (!sessionId) {
-        const attached = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-        sessionId = attached.sessionId;
-        this.sessionMap.set(targetId, sessionId);
-      }
+      const sessionId = await this.attachSession(targetId);
       await sendPenPoints(points, (event) => this.sendCommand("Input.dispatchMouseEvent", event, sessionId));
       return { samples: points.length, targetId };
     } finally {
@@ -969,12 +972,7 @@ class CdpManager {
     try {
       const targetId = await this.resolveTarget(tabId);
       if (!targetId) return { error: "No CDP target" };
-      let sessionId = this.sessionMap.get(targetId);
-      if (!sessionId) {
-        const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-        sessionId = attach.sessionId;
-        this.sessionMap.set(targetId, sessionId);
-      }
+      const sessionId = await this.attachSession(targetId);
 
       switch (action) {
         case "left_click":
@@ -1056,17 +1054,45 @@ class CdpManager {
     }
   }
 
+  /**
+   * Flattened CDP session for a target: the cached one, or a new attach.
+   * Concurrent callers for the same target share a single attach, so a target
+   * never gets duplicate sessions (each holds its own agents and buffers in the
+   * renderer until it is detached).
+   */
+  private async attachSession(targetId: string): Promise<string> {
+    const cached = this.sessionMap.get(targetId);
+    if (cached) return cached;
+    let inflight = this.attaching.get(targetId);
+    if (!inflight) {
+      // Don't cache a session from a connection that closed meanwhile. (A
+      // reconnect inside sendCommand doesn't bump the count, so an attach made
+      // over a fresh connection is still cached.)
+      const closes = this.wsCloseCount;
+      inflight = (this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as Promise<{ sessionId: string }>)
+        .then(({ sessionId }) => {
+          if (this.wsCloseCount === closes) this.sessionMap.set(targetId, sessionId);
+          return sessionId;
+        })
+        .finally(() => this.attaching.delete(targetId));
+      this.attaching.set(targetId, inflight);
+    }
+    return inflight;
+  }
+
+  /** Forget a session Chromium detached (tab closed, renderer swapped or crashed) */
+  private forgetSession(sessionId: string, targetId?: string): void {
+    if (targetId && this.sessionMap.get(targetId) === sessionId) this.sessionMap.delete(targetId);
+    else for (const [t, sid] of this.sessionMap) if (sid === sessionId) this.sessionMap.delete(t);
+    this.networkEnabledSessions.delete(sessionId);
+    this.networkEvents.delete(sessionId);
+  }
+
   /** Attached CDP session for an extension tab (or the active one), or null when it has no target */
   private async sessionForTab(tabId?: number): Promise<string | null> {
     const targetId = await this.resolveTarget(tabId);
     if (!targetId) return null;
-    let sessionId = this.sessionMap.get(targetId);
-    if (!sessionId) {
-      const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-      sessionId = attach.sessionId;
-      this.sessionMap.set(targetId, sessionId);
-    }
-    return sessionId;
+    return this.attachSession(targetId);
   }
 
   /** Runtime.evaluate that gives up after `ms`; null means no answer in time */
@@ -1528,14 +1554,7 @@ class CdpManager {
     for (const page of pages) {
       try {
         // Attach if not already attached
-        let sessionId = this.sessionMap.get(page.targetId);
-        if (!sessionId) {
-          const attach = await this.sendCommand("Target.attachToTarget", {
-            targetId: page.targetId, flatten: true,
-          }) as { sessionId: string };
-          sessionId = attach.sessionId;
-          this.sessionMap.set(page.targetId, sessionId);
-        }
+        const sessionId = await this.attachSession(page.targetId);
         await this.sendCommand("Memory.simulatePressureNotification", {
           level: "moderate",
         }, sessionId);
@@ -1682,6 +1701,8 @@ class CdpManager {
     this.tabTargetMap.clear();
     this.networkEnabledSessions.clear();
     this.networkEvents.clear();
+    this.attaching.clear();
+    this.wsCloseCount++;
     this.pending.forEach((p) => {
       clearTimeout(p.timer);
       p.reject(new Error("CDP cleanup"));

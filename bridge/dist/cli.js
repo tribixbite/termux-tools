@@ -5169,6 +5169,10 @@ var init_claude_chrome_bridge = __esm({
       networkEnabledSessions = /* @__PURE__ */ new Set();
       /** Network request events per sessionId */
       networkEvents = /* @__PURE__ */ new Map();
+      /** In-flight Target.attachToTarget calls by targetId, so concurrent callers share one session */
+      attaching = /* @__PURE__ */ new Map();
+      /** Incremented whenever the CDP socket closes; invalidates in-flight attaches */
+      wsCloseCount = 0;
       /** Attempt connection — safe to call multiple times, no-op if already connected */
       async connect() {
         if (this.state === "connected" && this.ws?.readyState === WebSocket.OPEN) return true;
@@ -5259,6 +5263,10 @@ var init_claude_chrome_bridge = __esm({
             this.ws = null;
             this.sessionMap.clear();
             this.tabTargetMap.clear();
+            this.wsCloseCount++;
+            this.networkEnabledSessions.clear();
+            this.networkEvents.clear();
+            this.attaching.clear();
             if (this.pending.size > 0) {
               log("warn", `CDP: rejecting ${this.pending.size} pending commands on WS close`);
               this.pending.forEach((p) => {
@@ -5280,6 +5288,10 @@ var init_claude_chrome_bridge = __esm({
                   if (data.error) p.reject(new Error(data.error.message));
                   else p.resolve(data.result);
                 }
+              }
+              if (data.method === "Target.detachedFromTarget") {
+                const p = data.params;
+                if (p?.sessionId) this.forgetSession(p.sessionId, p.targetId);
               }
               if (data.method === "Network.responseReceived") {
                 const sessionId = data.sessionId;
@@ -5344,20 +5356,16 @@ var init_claude_chrome_bridge = __esm({
           if (!targetId) {
             return { error: `CDP: no target found for tab ${tabId ?? "active"}` };
           }
-          let sessionId = this.sessionMap.get(targetId);
-          if (!sessionId) {
-            const attachResult = await this.sendCommand("Target.attachToTarget", {
-              targetId,
-              flatten: true
-            });
-            sessionId = attachResult.sessionId;
-            this.sessionMap.set(targetId, sessionId);
-            if (!this.networkEnabledSessions.has(sessionId)) {
-              try {
-                await this.sendCommand("Network.enable", {}, sessionId);
-                this.networkEnabledSessions.add(sessionId);
-              } catch {
-              }
+          const sessionId = await this.attachSession(targetId);
+          if (!this.networkEnabledSessions.has(sessionId)) {
+            try {
+              await this.sendCommand("Network.enable", {
+                maxTotalBufferSize: 0,
+                maxResourceBufferSize: 0,
+                maxPostDataSize: 0
+              }, sessionId);
+              this.networkEnabledSessions.add(sessionId);
+            } catch {
             }
           }
           const evalResult = await this.sendCommand("Runtime.evaluate", {
@@ -5471,12 +5479,7 @@ var init_claude_chrome_bridge = __esm({
         try {
           const targetId = await this.resolveTarget(tabId);
           if (!targetId) return { error: "No CDP target" };
-          let sessionId = this.sessionMap.get(targetId);
-          if (!sessionId) {
-            const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true });
-            sessionId = attach.sessionId;
-            this.sessionMap.set(targetId, sessionId);
-          }
+          const sessionId = await this.attachSession(targetId);
           await this.sendCommand("Emulation.setDeviceMetricsOverride", {
             width,
             height,
@@ -5512,12 +5515,7 @@ var init_claude_chrome_bridge = __esm({
           try {
             targetId = await this.resolveTarget(tabId);
             if (targetId) {
-              let sessionId = this.sessionMap.get(targetId);
-              if (!sessionId) {
-                const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true });
-                sessionId = attach.sessionId;
-                this.sessionMap.set(targetId, sessionId);
-              }
+              const sessionId = await this.attachSession(targetId);
               const before = this.readDeviceState();
               let shot;
               try {
@@ -5535,7 +5533,12 @@ var init_claude_chrome_bridge = __esm({
               }
             }
           } catch (err) {
-            if (targetId) this.sessionMap.delete(targetId);
+            const stale = targetId ? this.sessionMap.get(targetId) : void 0;
+            if (stale) {
+              this.forgetSession(stale, targetId ?? void 0);
+              this.sendCommand("Target.detachFromTarget", { sessionId: stale }).catch(() => {
+              });
+            }
             log("debug", `CDP: Page.captureScreenshot failed, falling back to ADB screencap \u2014 ${err.message}`);
           }
         }
@@ -5581,12 +5584,7 @@ var init_claude_chrome_bridge = __esm({
           const candidates = this.cachedTargets.filter((t) => t.type === "page" && (hasTarget ? t.targetId === params.targetId : t.url === this.tabUrlCache.get(params.tabId)));
           if (candidates.length !== 1) throw new Error("Pen target missing or ambiguous; refresh tabs or supply an exact CDP targetId");
           const targetId = candidates[0].targetId;
-          let sessionId = this.sessionMap.get(targetId);
-          if (!sessionId) {
-            const attached = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true });
-            sessionId = attached.sessionId;
-            this.sessionMap.set(targetId, sessionId);
-          }
+          const sessionId = await this.attachSession(targetId);
           await sendPenPoints(points, (event) => this.sendCommand("Input.dispatchMouseEvent", event, sessionId));
           return { samples: points.length, targetId };
         } finally {
@@ -5599,12 +5597,7 @@ var init_claude_chrome_bridge = __esm({
         try {
           const targetId = await this.resolveTarget(tabId);
           if (!targetId) return { error: "No CDP target" };
-          let sessionId = this.sessionMap.get(targetId);
-          if (!sessionId) {
-            const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true });
-            sessionId = attach.sessionId;
-            this.sessionMap.set(targetId, sessionId);
-          }
+          const sessionId = await this.attachSession(targetId);
           switch (action) {
             case "left_click":
             case "right_click":
@@ -5704,17 +5697,38 @@ var init_claude_chrome_bridge = __esm({
           return { error: `CDP input failed: ${err.message}` };
         }
       }
+      /**
+       * Flattened CDP session for a target: the cached one, or a new attach.
+       * Concurrent callers for the same target share a single attach, so a target
+       * never gets duplicate sessions (each holds its own agents and buffers in the
+       * renderer until it is detached).
+       */
+      async attachSession(targetId) {
+        const cached = this.sessionMap.get(targetId);
+        if (cached) return cached;
+        let inflight = this.attaching.get(targetId);
+        if (!inflight) {
+          const closes = this.wsCloseCount;
+          inflight = this.sendCommand("Target.attachToTarget", { targetId, flatten: true }).then(({ sessionId }) => {
+            if (this.wsCloseCount === closes) this.sessionMap.set(targetId, sessionId);
+            return sessionId;
+          }).finally(() => this.attaching.delete(targetId));
+          this.attaching.set(targetId, inflight);
+        }
+        return inflight;
+      }
+      /** Forget a session Chromium detached (tab closed, renderer swapped or crashed) */
+      forgetSession(sessionId, targetId) {
+        if (targetId && this.sessionMap.get(targetId) === sessionId) this.sessionMap.delete(targetId);
+        else for (const [t, sid] of this.sessionMap) if (sid === sessionId) this.sessionMap.delete(t);
+        this.networkEnabledSessions.delete(sessionId);
+        this.networkEvents.delete(sessionId);
+      }
       /** Attached CDP session for an extension tab (or the active one), or null when it has no target */
       async sessionForTab(tabId) {
         const targetId = await this.resolveTarget(tabId);
         if (!targetId) return null;
-        let sessionId = this.sessionMap.get(targetId);
-        if (!sessionId) {
-          const attach = await this.sendCommand("Target.attachToTarget", { targetId, flatten: true });
-          sessionId = attach.sessionId;
-          this.sessionMap.set(targetId, sessionId);
-        }
-        return sessionId;
+        return this.attachSession(targetId);
       }
       /** Runtime.evaluate that gives up after `ms`; null means no answer in time */
       async evaluateWithin(sessionId, expression, awaitPromise, ms) {
@@ -6156,15 +6170,7 @@ var init_claude_chrome_bridge = __esm({
         let errors = 0;
         for (const page of pages) {
           try {
-            let sessionId = this.sessionMap.get(page.targetId);
-            if (!sessionId) {
-              const attach = await this.sendCommand("Target.attachToTarget", {
-                targetId: page.targetId,
-                flatten: true
-              });
-              sessionId = attach.sessionId;
-              this.sessionMap.set(page.targetId, sessionId);
-            }
+            const sessionId = await this.attachSession(page.targetId);
             await this.sendCommand("Memory.simulatePressureNotification", {
               level: "moderate"
             }, sessionId);
@@ -6297,6 +6303,8 @@ var init_claude_chrome_bridge = __esm({
         this.tabTargetMap.clear();
         this.networkEnabledSessions.clear();
         this.networkEvents.clear();
+        this.attaching.clear();
+        this.wsCloseCount++;
         this.pending.forEach((p) => {
           clearTimeout(p.timer);
           p.reject(new Error("CDP cleanup"));
