@@ -283,8 +283,12 @@ const CDP_MAX_BACKOFF_ATTEMPTS = 10;
 const CDP_TARGET_CACHE_TTL_MS = 10_000;
 /** CDP WebSocket message timeout (ms) */
 const CDP_TIMEOUT_MS = 15_000;
-/** Process-name prefix of Edge's tab renderers (Chromium sandboxed processes) */
-const EDGE_RENDERER_PREFIX = "com.microsoft.emmx.canary:sandboxed_process";
+/** Process-name prefix of every Edge process: the browser (main) process, its
+ *  :privileged_process (GPU/network) and the :sandboxed_process tab renderers.
+ *  With the screen off Android froze the MAIN process too (Pixel 8 Pro,
+ *  GrapheneOS, Edge 162): the extension's bridge connection and the DevTools
+ *  socket live there, so every tool timed out until it was thawed. */
+const EDGE_RENDERER_PREFIX = "com.microsoft.emmx.canary";
 /** Minimum gap between renderer freezer sweeps; a new renderer is only frozen
  *  after ~40-60 s in the cached state, so a 10 s sweep cannot miss one. */
 const RENDERER_THAW_INTERVAL_MS = 10_000;
@@ -1479,7 +1483,9 @@ class CdpManager {
   private thawInFlight: Promise<void> | null = null;
 
   /**
-   * Exempt Edge's tab renderers from Android's cached-apps freezer.
+   * Exempt Edge's processes from Android's cached-apps freezer: the tab
+   * renderers, and since 1.8.1 the main and privileged processes, which
+   * Android also froze with the screen off (extension and DevTools went silent).
    *
    * When the Edge app is not in the foreground, Chromium drops its renderer
    * processes to cached priority and Android freezes them at the cgroup level
