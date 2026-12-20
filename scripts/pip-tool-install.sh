@@ -15,8 +15,11 @@
 # Also prefers python3.12, whose `sys.platform == "linux"` makes sdists that
 # hard-reject android (e.g. psutil 7.x: "platform android is not supported")
 # build cleanly. python3.13+ reports "android" and those sdists abort. Current
-# Termux no longer ships 3.12, so without it this falls back to python3 (pure
-# Python tools and android-aware sdists still install) and says so.
+# Termux no longer ships 3.12, so without it this uses python3 (3.13+). For
+# those, the venv sees Termux's own Python packages (--system-site-packages),
+# and when a C extension fails to build, the Termux build of it
+# (python-<name>, e.g. python-psutil, patched for android) is installed with
+# pkg and pip retried, up to 3 packages.
 #
 # Usage:
 #   pip-tool-install.sh <pip-spec> [--bin name1,name2] [--with extra1,extra2]
@@ -34,8 +37,6 @@ elif command -v python3.12 >/dev/null; then
   PY=python3.12
 else
   PY=python3
-  echo "note: python3.12 not found; using $(python3 --version 2>&1). sdists that reject" \
-    "platform 'android' will fail to build (set PIP_TOOL_PYTHON to override)." >&2
 fi
 VENVROOT="${PIP_TOOL_VENVROOT:-$HOME/.local/share/pip-tools}"
 BINDIR="${PIP_TOOL_BINDIR:-$HOME/.local/bin}"
@@ -58,12 +59,44 @@ venv="$VENVROOT/$name"
 command -v "$PY" >/dev/null || { echo "interpreter '$PY' not found" >&2; exit 1; }
 mkdir -p "$VENVROOT" "$BINDIR"
 rm -rf "$venv"
-"$PY" -m venv "$venv"
+# --system-site-packages: lets pip reuse Termux's prebuilt C extensions.
+"$PY" -m venv --system-site-packages "$venv"
 "$venv/bin/pip" install --quiet --upgrade pip setuptools wheel
 if [ -n "$extras" ]; then
   "$venv/bin/pip" install --quiet ${extras//,/ }
 fi
-"$venv/bin/pip" install "$spec"
+# termux_pkg_for <pip-name>: print the Termux package name if one exists.
+termux_pkg_for() {
+  local pkgname="python-$(printf '%s' "$1" | tr 'A-Z_.' 'a-z--')"
+  if command -v apt-cache >/dev/null && apt-cache show "$pkgname" >/dev/null 2>&1; then
+    echo "$pkgname"
+  elif command -v pacman >/dev/null && pacman -Si "$pkgname" >/dev/null 2>&1; then
+    echo "$pkgname"
+  fi
+}
+
+piplog="$(mktemp)"
+trap 'rm -f "$piplog"' EXIT
+for attempt in 0 1 2 3; do
+  if "$venv/bin/pip" install "$spec" 2>&1 | tee "$piplog"; then break; fi
+  # pip 26: "Failed to build 'psutil' when ..."; older: "Failed building wheel for psutil".
+  failed="$(sed -nE "s/.*Failed (to build|building wheel for) '?([A-Za-z0-9_.-]+)'?.*/\2/p" "$piplog" | head -1)"
+  termux_pkg="$([ -n "$failed" ] && termux_pkg_for "$failed" || true)"
+  if [ "$attempt" -lt 3 ] && [ -n "$termux_pkg" ] && command -v pkg >/dev/null; then
+    echo "pip-tool-install: '$failed' did not build; installing Termux's $termux_pkg and retrying" >&2
+    pkg install -y "$termux_pkg"
+    continue
+  fi
+  echo "pip-tool-install: install failed${failed:+ ('$failed' did not build and Termux has no python-$failed package)}" >&2
+  # Missing build tools are the other common cause on a fresh Termux.
+  if grep -q "CMake .* is required\|cmake: not found\|No such file or directory: 'cmake'" "$piplog"; then
+    echo "  the build needs CMake: pkg install cmake" >&2
+  fi
+  if grep -qi "can't find Rust compiler\|cargo: not found\|rustc: not found" "$piplog"; then
+    echo "  the build needs Rust: pkg install rust" >&2
+  fi
+  exit 1
+done
 
 # Symlink entrypoints. Default: the derived package name; override with --bin.
 if [ -z "$bins" ]; then bins="$name"; fi
