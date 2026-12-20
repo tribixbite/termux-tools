@@ -141,7 +141,22 @@ function resolveAdbSerial(sp: SpawnSync): string {
   const env = process.env.ADB_SERIAL || process.env.BRIDGE_ADB_SERIAL || "";
   if (env && online.some((d) => d.serial === env)) return env;
   if (online.length === 1) return online[0].serial;
-  if (online.length > 1) return env || online[0].serial;
+  if (online.length > 1) {
+    // Same rule as the bridge (getAdbSerial): prefer the serial that is this
+    // phone (matching per-boot UUID). On-device adb often lists this phone
+    // twice (127.0.0.1:5555 and a phantom emulator-5554) next to LAN phones.
+    let localBootId = "";
+    try { localBootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf-8").trim(); } catch { /* not Linux */ }
+    if (localBootId) {
+      const self = online.find((d) => {
+        const r = sp("adb", ["-s", d.serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"],
+          { stdio: "pipe", encoding: "utf-8", timeout: 3_000 });
+        return r.status === 0 && String(r.stdout).trim() === localBootId;
+      });
+      if (self) return self.serial;
+    }
+    return online[0].serial;
+  }
   return "";
 }
 
@@ -547,6 +562,127 @@ async function ensureEdgeInstalled(sp: SpawnSync, serial: string, interactive: b
   return pkg;
 }
 
+/** True on Termux, where `pkg` can install missing tools. */
+function isTermux(): boolean {
+  return (process.env.PREFIX ?? "").includes("com.termux");
+}
+
+/**
+ * Make adb usable for the browser-side setup on THIS phone:
+ *  1. install android-tools with pkg if adb is missing (Termux only);
+ *  2. try `adb connect 127.0.0.1:5555` (works once adbd listens on 5555);
+ *  3. interactive: walk through Wireless debugging pairing, then `adb tcpip
+ *     5555` so later reconnects use a fixed port (the pairing/connect ports
+ *     change every time Wireless debugging restarts).
+ * Returns true when a device is online.
+ */
+async function ensureAdb(sp: SpawnSync, interactive: boolean): Promise<boolean> {
+  if (sp("adb", ["version"], { stdio: "pipe" }).status !== 0) {
+    if (!isTermux()) {
+      console.log("\nadb not found. Install Android platform-tools and re-run setup.");
+      return false;
+    }
+    console.log("\nadb not found; installing android-tools (pkg install android-tools)...");
+    const r = sp("pkg", ["install", "-y", "android-tools"], { stdio: "inherit" });
+    if (r.status !== 0 || sp("adb", ["version"], { stdio: "pipe" }).status !== 0) {
+      console.log("Could not install android-tools. Run: pkg install android-tools");
+      return false;
+    }
+  }
+  // Start the server first: the first client call otherwise races its startup
+  // ("cannot connect to daemon at tcp:5037").
+  sp("adb", ["start-server"], { stdio: "pipe", timeout: 15_000 });
+  if (adbOnline(sp)) return true;
+
+  sp("adb", ["connect", "127.0.0.1:5555"], { stdio: "pipe", timeout: 10_000 });
+  if (adbOnline(sp)) return true;
+  if (await awaitAuthorization(sp)) return true;
+
+  const steps = [
+    "Connect adb to this phone (once):",
+    "  1. Settings > About phone: tap Build number 7 times (Developer options).",
+    "  2. Developer options > Wireless debugging: on (needs Wi-Fi), then",
+    "     \"Pair device with pairing code\". Split-screen Termux with Settings.",
+    "  3. adb pair 127.0.0.1:<pairing port> <code>",
+    "  4. adb connect 127.0.0.1:<port shown under Wireless debugging>",
+    "  5. adb tcpip 5555   (then later reconnects are: adb connect 127.0.0.1:5555)",
+  ];
+  if (!interactive) {
+    console.log("\n" + steps.join("\n"));
+    return false;
+  }
+  console.log("\n" + steps.slice(0, 3).join("\n"));
+  const pair = (await ask("\nPairing port and code (e.g. 37011 482913), Enter to skip: ")).split(/\s+/).filter(Boolean);
+  if (pair.length !== 2) { console.log("Skipped adb pairing."); return false; }
+  const paired = sp("adb", ["pair", `127.0.0.1:${pair[0]}`, pair[1]], { stdio: "inherit", timeout: 30_000 });
+  if (paired.status !== 0) { console.log("Pairing failed; re-run setup to retry."); return false; }
+  const port = await ask("Port shown under Wireless debugging (IP address & Port): ");
+  if (!/^\d+$/.test(port)) { console.log("Skipped adb connect."); return false; }
+  sp("adb", ["connect", `127.0.0.1:${port}`], { stdio: "inherit", timeout: 15_000 });
+  if (!adbOnline(sp)) await awaitAuthorization(sp);
+  if (!adbOnline(sp)) { console.log("adb connect failed; check the port and re-run setup."); return false; }
+  // Pin 5555: adbd restarts on it, so reconnect there.
+  sp("adb", ["-s", `127.0.0.1:${port}`, "tcpip", "5555"], { stdio: "inherit", timeout: 15_000 });
+  await sleep(3000);
+  sp("adb", ["connect", "127.0.0.1:5555"], { stdio: "inherit", timeout: 15_000 });
+  return adbOnline(sp);
+}
+
+/**
+ * A first connection from Termux's new adb key shows Android's "Allow USB
+ * debugging?" prompt and lists the device as "unauthorized" until it is
+ * accepted. Say so and wait up to 60 s, then reconnect (adb keeps the
+ * unauthorized state until the transport is re-established).
+ */
+async function awaitAuthorization(sp: SpawnSync): Promise<boolean> {
+  const pending = listAdbDevices(sp).filter((d) => d.state === "unauthorized");
+  if (pending.length === 0) return false;
+  console.log("\nOn the phone: allow the \"USB debugging\" prompt with \"Always allow\" ticked (it can");
+  console.log("appear twice, once per connection; allow both). Waiting up to 60 s...");
+  for (let i = 1; i <= 20; i++) {
+    await sleep(3000);
+    if (adbOnline(sp)) return true;
+    // Reconnect rarely: every new connection raises a new prompt, and the one
+    // the user is tapping goes stale. Accepting usually flips a transport to
+    // "device" by itself (the emulator-5554 view of this phone does).
+    if (i % 5 !== 0) continue;
+    for (const d of pending) {
+      if (d.serial.includes(":")) {
+        sp("adb", ["disconnect", d.serial], { stdio: "pipe", timeout: 5_000 });
+        sp("adb", ["connect", d.serial], { stdio: "pipe", timeout: 10_000 });
+      }
+    }
+    if (adbOnline(sp)) return true;
+  }
+  console.log("Still unauthorized; accept the prompt and re-run setup.");
+  return false;
+}
+
+/** GrapheneOS never reads Chromium's flags file, so --load-extension can't apply. */
+function isGrapheneOS(sp: SpawnSync, serial: string): boolean {
+  const r = runAdb(sp, serial, ["shell", "pm", "list", "packages", "app.grapheneos.apps"]);
+  return r.status === 0 && (r.stdout ?? "").includes("app.grapheneos.apps");
+}
+
+/** GrapheneOS: copy the packaged CRX to Download and print Edge's install steps. */
+function installCrxForGrapheneOS(sp: SpawnSync, serial: string): boolean {
+  const crx = resolve(selfDir(), "claude-code-bridge.crx");
+  if (!existsSync(crx)) {
+    console.log("\nGrapheneOS: no packaged CRX found next to the bridge; build one with scripts/build-crx.js.");
+    return false;
+  }
+  const dest = "/sdcard/Download/claude-code-bridge.crx";
+  const r = runAdb(sp, serial, ["push", crx, dest]);
+  if (r.status !== 0) { console.log(`\nCould not copy the CRX to ${dest}.`); return false; }
+  console.log(`\nGrapheneOS ignores Edge's flags file, so the extension is installed from a CRX instead.`);
+  console.log(`Copied it to ${dest}. In Edge:`);
+  console.log("  1. Settings > About Microsoft Edge: tap the version line 7 times.");
+  console.log("  2. Back to Settings > Developer options > \"Extension install by crx\".");
+  console.log("  3. Choose .crx file > Download > claude-code-bridge.crx > OK > Add.");
+  console.log("A CRX install does not auto-update: repeat with a newer CRX after updating this package.");
+  return true;
+}
+
 interface EdgeStatus {
   hasAdb: boolean;
   serial: string;
@@ -556,6 +692,8 @@ interface EdgeStatus {
   extPushed: boolean;
   flagsLoadExt: boolean;
   clients: number | null;
+  /** GrapheneOS: the extension comes from a CRX, not the flags file. */
+  graphene: boolean;
 }
 
 async function probeEdge(sp: SpawnSync): Promise<EdgeStatus> {
@@ -572,6 +710,7 @@ async function probeEdge(sp: SpawnSync): Promise<EdgeStatus> {
     extPushed: hasAdb ? extPushed(sp, serial) : false,
     flagsLoadExt: hasAdb ? flagsLoadExt(sp, serial) : false,
     clients: await bridgeClientCount(),
+    graphene: hasAdb ? isGrapheneOS(sp, serial) : false,
   };
 }
 
@@ -581,7 +720,8 @@ function printEdgeStatus(s: EdgeStatus): void {
   console.log(`  [${mark(s.hasAdb)}] ADB device connected${s.serial ? ` (${s.serial})` : ""}`);
   console.log(`  [${s.edgePkg ? "OK" : "MISSING"}] Edge installed${s.edgePkg ? ` (${s.edgePkg})` : ""}`);
   console.log(`  [${mark(s.patched)}] Edge privacy-patched (AD_ID stripped)`);
-  console.log(`  [${mark(s.extPushed && s.flagsLoadExt)}] CFC extension sideloaded + flag set`);
+  if (s.graphene) console.log("  [—] CFC extension sideload (GrapheneOS ignores the flags file; install the CRX)");
+  else console.log(`  [${mark(s.extPushed && s.flagsLoadExt)}] CFC extension sideloaded + flag set`);
   console.log(`  [${s.clients === null ? "—" : s.clients > 0 ? "OK" : "MISSING"}] Extension connected to bridge${s.clients !== null ? ` (${s.clients} client${s.clients === 1 ? "" : "s"})` : " (bridge not running)"}`);
   if (s.multiOnline) {
     console.log(`  note: multiple devices online — targeting ${s.serial}; set ADB_SERIAL to override`);
@@ -626,13 +766,11 @@ async function offerPatchBuild(sp: SpawnSync, serial: string, edgePkg: string, i
  * Returns true if everything looks ready (Edge + patched + extension wired).
  */
 async function runEdgeSetup(sp: SpawnSync, interactive: boolean): Promise<boolean> {
-  const s = await probeEdge(sp);
+  let s = await probeEdge(sp);
+  if (!s.hasAdb && (await ensureAdb(sp, interactive))) s = await probeEdge(sp);
   printEdgeStatus(s);
 
-  if (!s.hasAdb) {
-    console.log("\nNo ADB device. Connect with: adb tcpip 5555 && adb connect <device-ip>");
-    return false;
-  }
+  if (!s.hasAdb) return false;
 
   const serial = s.serial;
 
@@ -647,7 +785,11 @@ async function runEdgeSetup(sp: SpawnSync, interactive: boolean): Promise<boolea
     await offerPatchBuild(sp, serial, edgePkg, interactive);
   }
 
-  // 3. Extension sideloaded + connected?
+  // 3. Extension sideloaded + connected? GrapheneOS: CRX route only.
+  if (isGrapheneOS(sp, serial)) {
+    if ((s.clients ?? 0) === 0) installCrxForGrapheneOS(sp, serial);
+    return (s.clients ?? 0) > 0;
+  }
   const reProbe = await probeEdge(sp);
   if (!reProbe.extPushed || !reProbe.flagsLoadExt || reProbe.clients === 0) {
     if (interactive) {
