@@ -67,22 +67,32 @@
   79/80 pass, 0 fail on 1.5.0) and setup.sh keeps an installed buno. The Pixel runs Bun 1.5.0
   (1.3.10 kept at ~/.bun/buno-1.3.10); operad `8da43cfb` message reworded (amend, unpushed).
 
+- Releases (2026-12-20): termux-tools 1.3.0, claude-chrome-android 1.8.0 then 1.8.1, operadic 0.6.0
+  (GitHub release v0.6.0), all published by their workflows; bun-on-termux pushed. S25U: Bun 1.5.0
+  (1.3.10 kept at ~/.bun/buno-1.3.10), bun wrapper with the bunx fix, Gemini CLI 0.74.1 (bun global),
+  Pi 1.10.0, ~/.local/bin/operad is now a bash launcher (was a symlink with an env shebang).
+  ccx/cdx/agx deliberately not updated (user).
+- Screen off (Pixel 8 Pro, GrapheneOS, Edge 162, locked; probes via the phone's bridge): with the
+  non-debuggable build, Android froze Edge's MAIN process; extension tools worked at 1 min, timed out
+  at 5 min, in forced Doze and after waking; DevTools silent. Debuggable 162: never frozen, all tools
+  and DevTools fine at 1 min / 5 min / Doze. `cmd activity unfreeze --sticky` on every Edge process
+  restores the non-debuggable build; bridge 1.8.1 (`161e946`) does that in its per-tool sweep:
+  measured OK at 5 min and 4 min of forced Doze. Screenshots fail with the screen off on both builds.
+  Debuggable 162 build kept at edge-fix/output/signed-162-debuggable; the Pixel is back on
+  non-debuggable. GrapheneOS locked the Pixel when its screen went off despite
+  lock_screen_lock_after_timeout=1800000 (setting restored to default); it needs the user's PIN.
+
 ## Open
 - S25U behind: ccx stable 2.1.334 (latest 2.1.353), cdx 0.169.0 (0.179.0), agx 1.5.10 (1.6.1),
   Bun 1.3.10 (1.5.0 tested on the Pixel). npm globals: claude-code 2.1.41 (only the bridge's
   native-host fallback uses it), @openai/codex 0.149 (superseded by cdx), gemini-cli MISSING,
   pi 1.9.0. `~/.local/bin/operad` has a /usr/bin/env shebang (fails from Claude Code's shell).
-- Non-debuggable Edge's DevTools socket stops answering after Edge sits in the background a while
-  (Pixel; answered at 60 s, not after ~1 h). Screenshots now work around it; other CDP-only tools
-  (resize, pen_stroke) don't. Applies to the S25U and Sagas since the 162 rollout.
+- Deploy bridge 1.8.1 to the S25U (restart the bridge via operad) and the Sagas' bridges: without
+  it, a non-debuggable Edge stops answering a few minutes after the screen goes off.
 - After a bridge restart with Edge in the background, the extension didn't reconnect within the
   15 s restore window (Pixel); it did once Edge was brought forward.
 - Bridge native host needs the npm cli.js; ccx's native binary isn't supported there. USER fallback
   in spawnNativeHost is hardcoded "u0_a364".
-- Unreleased: termux-tools (claude-channel fixes, scripts), claude-chrome-android (bridge fixes),
-  operadic and bun-on-termux fixes are committed only; the Pixel 8 Pro runs local builds of
-  termux-tools, operadic and the bridge cli.js. Needs version bumps + publish (with permission).
-  `bridge/dist/{cli.js,claude-code-bridge.crx}` are rebuilt and left modified in the tree.
 - npx-launched MCP servers (context7 plugin) fail under Claude Code on Termux: bun-termux strips
   LD_PRELOAD, so npm's `sh -c context7-mcp` can't resolve the cached bin's `#!/usr/bin/env node`
   ("sh: 1: context7-mcp: not found"). Fix idea: bun-termux keeps LD_PRELOAD in a side variable and
