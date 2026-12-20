@@ -124,6 +124,11 @@ if [ -n "$BUNDLE_OUT" ]; then
   printf 'Variant: %s\nEdge: %s\nBuilt: %s\n' "$variant" \
     "$(aapt2 dump badging "$STAGE/apks/base.apk" 2>/dev/null | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)" \
     "$(date -u +%Y-%m-%dT%H:%MZ)" > "$STAGE/VARIANT.txt"
+  # Signed CRX of the same extension (same id) for phones that never read the
+  # flags file (GrapheneOS): Edge > Settings > Developer options > "Extension
+  # install by crx". build-crx.js signs with ../edge-claude-ext.pem.
+  node "$SCRIPT_DIR/../scripts/build-crx.js" >/dev/null || die "CRX build failed"
+  cp "$SCRIPT_DIR/../dist/claude-code-bridge-latest.crx" "$STAGE/cfc-ext.crx"
   case "$BUNDLE_OUT" in /*) ;; *) BUNDLE_OUT="$PWD/$BUNDLE_OUT" ;; esac
   rm -f "$BUNDLE_OUT"
   # APKs are already compressed; -0 keeps zip fast and the bundle the same size.

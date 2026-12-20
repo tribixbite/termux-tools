@@ -18,6 +18,7 @@ Contents
                         manifest key (id defkpflanhkgnhdhdehfbmkhphboncdg)
   chrome-command-line   Chromium flags: memory limits, telemetry DNS blocking,
                         --load-extension=/data/local/tmp/cfc-ext
+  cfc-ext.crx           the same extension, signed (same id), for GrapheneOS
   bridge/dist/cli.js    CFC bridge (claude-chrome-android), runs under node
 
 Requirements
@@ -69,7 +70,15 @@ Known limits
     fail (NotAllowedError). Google Play services serves WebAuthn only to
     browsers signed with a certificate on Google's allowlist; this build is
     re-signed. Use the stock variant if you need them.
-  - GrapheneOS: Edge never reads the flags file there, so the extension and
-    flags do not load. Stock Android (Samsung, Pixel stock, Saga) works.
+  - GrapheneOS: Edge never reads the flags file there, so the flags (memory
+    limits, telemetry DNS blocking) do not apply and the unpacked extension
+    does not load. Install the extension from cfc-ext.crx instead (tested on
+    a Pixel 8 Pro, Edge 162):
+      1. Copy cfc-ext.crx to the phone's Download folder.
+      2. Edge > menu > Settings > About Microsoft Edge: tap the version line
+         7 times. Back to Settings > Developer options.
+      3. "Extension install by crx" > Choose .crx file > pick it > OK > Add.
+    A CRX-installed extension does not auto-update; repeat with a newer CRX.
+    Stock Android (Samsung, Pixel stock, Saga) loads everything from install.sh.
   - Turning USB debugging off later disables the flags and the extension
     until it is turned back on and Edge is restarted.

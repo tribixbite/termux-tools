@@ -73,8 +73,10 @@ function buildZip(): string {
   spawnSync("rm", ["-f", zipPath]);
   spawnSync("mkdir", ["-p", DIST_DIR]);
 
-  // Zip the extension directory contents (not the directory itself)
-  const result = spawnSync("zip", ["-r", zipPath, "."], {
+  // Zip the extension directory contents (not the directory itself).
+  // Store/tester docs (*.md) live next to the extension but are not part of
+  // it; build-crx.js leaves them out of the CRX for the same reason.
+  const result = spawnSync("zip", ["-r", zipPath, ".", "-x", "*.md"], {
     cwd: EXT_DIR,
     stdio: "pipe",
   });
