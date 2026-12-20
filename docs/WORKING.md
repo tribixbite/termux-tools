@@ -30,6 +30,17 @@
   decisions pending: remove Dark Reader/Tampermonkey, lower `--force-gpu-mem-available-mb` (2048,
   conflicts with 3D), periodic Edge restart, trim uBlock lists. Not measured: foreground with 5
   loaded tabs, any flag A/B.
+- Edge A/B on Saga 2 (192.168.0.83, stock Android 13, JIT; 2026-12-20): your flags, 5 static pages,
+  60 s settle, PSS medians, runs interleaved. Non-debuggable 160 = 665/663 MB vs debuggable 828/825 MB
+  (-20%: main 257->186, GPU 104->67, extension 45->32), even without AOT. Flags file still loads via
+  `debug_app` + `adb_enabled=1` (verified on Saga 2); it stops loading if USB debugging is turned off.
+  (`3abb978`'s message quotes earlier 741/743 vs 945/906, which mixed in page drift; use these.)
+  Flag variants vs base 685: spare renderer off 664/665, prerender off 672/671, V8HighEndAndroid off
+  676/669, --memory-saver-mode 667/666, no CFC extension 682/667 — all within noise. Not tested:
+  bfcache (fresh tabs never navigate back), NTP feed (already off on the S25U: news_feed_toggle=false).
+  `EdgeDiscoverFeed` and `msEdgeMobileBingNotification` are absent from 160's lib and dex (no-ops).
+  Pending user decision: install a non-debuggable build on the S25U (`EDGE_FIX_DEBUGGABLE=0`).
+  Saga 2 was left on non-debuggable 160 (was non-debuggable 154; downgrade needs a data wipe).
 - Bridge session pruning on tab close not tested end to end (tabs can't be created while the phone
   is locked); the detach event itself was verified on Edge 154.
 - No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
