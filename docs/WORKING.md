@@ -19,6 +19,24 @@
   background.js pushed to /data/local/tmp/cfc-ext and reloaded) and tested live.
 - bun-on-termux `5b72dbc`: a failed atomic install deletes its temp file and exits non-zero;
   docs say `grun` is for `--version` checks only; setup.sh no longer claims a grun fallback.
+- Edge Canary 162.0.4471.0, non-debuggable (2026-12-20): `341e130` (162 drift: KOOM/OAID/MSA gone,
+  Bing stub moved to split_chrome classes2), `7750b3a`/`6958e63` setup-cfc-device.sh (USB debugging
+  on, keyed extension, --wipe, --no-launch, CDP extension check, `--bundle` offline zip,
+  `EDGE_APKS_DIR` for Microsoft's original APKs). Source: APKMirror `.apkm` downloaded in Saga 2's
+  Edge (APKMirror 403s fetch and headless Chromium; Aptoide lacks the feature splits), Microsoft
+  cert verified. Bundles: `~/storage/shared/Download/edge-cfc/edge-cfc-162.0.4471.0-{patched,stock}.zip`;
+  bundle install.sh tested against Saga 2 from the unzipped patched zip.
+  Installed: S25U (154 dbg -> 162, in place, --no-launch; extension reconnected to the bridge after
+  Edge restarted itself), Saga 1 .202 (160 dbg -> 162, --no-launch, extension not yet observed:
+  another session's Chrome was in front), Saga 2 .83 (160 -> 162, extension verified over CDP).
+- Passkeys / USB security keys: our re-signed Edge gets NotAllowedError on Android 13 and 17. GMS
+  logs `FidoBrowserApiChimeraService ... Rejecting browser request ... hash of the certificate
+  (98155B42...E502) is not recognised`; Edge 162 still calls the privileged FIDO2 API (no CredMan
+  fallback for this). Microsoft-signed 162 on the SM-X730 tablet (Android 17) gets GMS's "Choose a
+  device for your passkey: USB security key / Use another device" sheet. Only fix without root:
+  install Microsoft's original APKs (stock bundle). Stock vs patched memory, tablet, 5 tabs,
+  ABBA: stock 849/916, patched 890/867 MB (no difference). Tablet restored (Edge uninstalled,
+  files and debug_app removed).
 
 ## Open
 - No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
@@ -39,8 +57,13 @@
   676/669, --memory-saver-mode 667/666, no CFC extension 682/667 — all within noise. Not tested:
   bfcache (fresh tabs never navigate back), NTP feed (already off on the S25U: news_feed_toggle=false).
   `EdgeDiscoverFeed` and `msEdgeMobileBingNotification` are absent from 160's lib and dex (no-ops).
-  Pending user decision: install a non-debuggable build on the S25U (`EDGE_FIX_DEBUGGABLE=0`).
-  Saga 2 was left on non-debuggable 160 (was non-debuggable 154; downgrade needs a data wipe).
+- Pending user decision: switch devices to the stock (Microsoft-signed) bundle for passkeys; changing
+  signature uninstalls Edge (data loss) on each device.
+- Not done yet (devices busy or offline 2026-12-20 07:15): Note10+ .111 and Pixel 8 Pro .210 (another
+  session's kbbench / Minecraft in front; no Edge installed), Pixel 11 Pro .168 (not reachable, has
+  debuggable 154 without CFC). GrapheneOS (Pixel 8 Pro) never reads the flags file, so CFC can't load there.
+- A non-debuggable Edge opens its DevTools socket only once an Edge window starts; started in the
+  background (after install) the bridge reports "no working DevTools socket" until then.
 - Bridge session pruning on tab close not tested end to end (tabs can't be created while the phone
   is locked); the detach event itself was verified on Edge 154.
 - No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
