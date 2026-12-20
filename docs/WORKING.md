@@ -1,6 +1,11 @@
 # Session handoff — 2026-12-11 (glibc Node + bun-termux installers, termux-tools 1.2.0)
 
 ## Done
+- Edge 162 crash on the S25U (2026-12-20, 7x `LifetimeAssertException: JniCallbackImpl was GC'ed
+  without cleanup`): our `BingNotificationService.requestDeviceToken(JniOnceCallback)` stub dropped
+  the native callback; 162 ships LifetimeAssert enabled. `edge-fix/scripts/stub-method.py` now
+  destroys Jni*Callback parameters. Rebuilt non-debuggable 162, installed in place on the S25U
+  16:02; other phones never hit it (no signed-in Bing push) and were not reinstalled.
 - OpenCode/OpenClaw on Termux; audit `docs/termux-cli-tools-audit.md` corrected and extended
   with a JS runtime benchmark (`scripts/bench-js-runtimes.mts`).
 - `scripts/install-glibc-node-termux.sh` + `scripts/glibc-node/` (wrapper C source, preloads,

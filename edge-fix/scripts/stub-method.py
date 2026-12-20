@@ -14,10 +14,61 @@ Return type mapping:
   F           → const/4 v0, 0x0; return v0
   D           → const-wide/16 v0, 0x0; return-wide v0
   L.../[...   → const/4 v0, 0x0; return-object v0
+
+A parameter that is a Chromium JNI callback (JniOnceCallback and friends,
+implemented by org.chromium.base.JniCallbackImpl) is destroyed before the stub
+returns. Native code hands these to Java and expects them to be run or
+destroyed; dropping one leaks the native callback, and builds with
+LifetimeAssert enabled (Edge Canary 162) crash with "JniCallbackImpl was GC'ed
+without cleanup" when it is collected.
 """
 
 import sys
 import re
+
+# Parameter types whose JniCallbackImpl instance must be destroyed by a stub.
+JNI_CALLBACK_TYPES = frozenset({
+    "Lorg/chromium/base/JniOnceCallback;",
+    "Lorg/chromium/base/JniOnceCallback2;",
+    "Lorg/chromium/base/JniOnceRunnable;",
+    "Lorg/chromium/base/JniRepeatingCallback;",
+    "Lorg/chromium/base/JniCallbackImpl;",
+})
+JNI_CALLBACK_IMPL = "Lorg/chromium/base/JniCallbackImpl;"
+PARAM_TYPE_RE = re.compile(r"\[*(?:[ZBCSIJFD]|L[^;]+;)")
+
+
+def jni_callback_registers(method_sig: str) -> list[int]:
+    """Return the p-register numbers of JNI callback parameters.
+
+    p0 is `this` for instance methods; J and D parameters take two registers.
+    """
+    params_match = re.search(r"\(([^)]*)\)", method_sig)
+    if not params_match:
+        return []
+    reg = 0 if " static " in f" {method_sig} " else 1
+    found: list[int] = []
+    for ptype in PARAM_TYPE_RE.findall(params_match.group(1)):
+        if ptype in JNI_CALLBACK_TYPES:
+            found.append(reg)
+        reg += 2 if ptype in ("J", "D") else 1
+    return found
+
+
+def callback_release_code(registers: list[int]) -> str:
+    """Smali that destroys each JniCallbackImpl argument (null-safe, uses v0)."""
+    blocks: list[str] = []
+    for n, reg in enumerate(registers):
+        label = f":stub_jni_cb_skip_{n}"
+        blocks.append(
+            f"    if-eqz p{reg}, {label}\n"
+            f"    instance-of v0, p{reg}, {JNI_CALLBACK_IMPL}\n"
+            f"    if-eqz v0, {label}\n"
+            f"    check-cast p{reg}, {JNI_CALLBACK_IMPL}\n"
+            f"    invoke-virtual {{p{reg}}}, {JNI_CALLBACK_IMPL}->destroy()V\n"
+            f"    {label}"
+        )
+    return "\n".join(blocks)
 
 
 def stub_method(filepath: str, target_method: str) -> int:
@@ -104,8 +155,16 @@ def stub_method(filepath: str, target_method: str) -> int:
                 min_regs = 1
                 ret_code = "    const/4 v0, 0x0\n    return-object v0"
 
+            # Destroy JNI callback arguments; that code needs v0.
+            callback_regs = jni_callback_registers(method_sig)
+            if callback_regs:
+                min_regs = max(min_regs, 1)
+
             output.append(f"    .locals {min_regs}")
             output.append("")
+            if callback_regs:
+                output.append(callback_release_code(callback_regs))
+                output.append("")
             output.append(ret_code)
             output.append("")
 
