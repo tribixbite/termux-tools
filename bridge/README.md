@@ -199,6 +199,10 @@ and the last reason).
 
 ## Changelog
 
+### 1.8.1
+
+- Tools keep working with the screen off on a non-debuggable Edge. Android's freezer froze Edge's main process there (the extension's connection and the DevTools socket live in it), so after a few minutes with the screen off every tool timed out until Edge was opened again. The freezer sweep before each tool now exempts every Edge process, not only the tab renderers. Screenshots still need the screen on
+
 ### 1.8.0
 
 - `--setup` installs adb (`android-tools`) when it is missing, connects it to the phone itself (`adb connect 127.0.0.1:5555`, waits for the "Allow USB debugging" prompt, and in a terminal walks through Wireless debugging pairing and pins port 5555), and picks this phone when several devices are listed

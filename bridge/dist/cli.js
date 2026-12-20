@@ -5137,7 +5137,7 @@ var init_claude_chrome_bridge = __esm({
     CDP_MAX_BACKOFF_ATTEMPTS = 10;
     CDP_TARGET_CACHE_TTL_MS = 1e4;
     CDP_TIMEOUT_MS = 15e3;
-    EDGE_RENDERER_PREFIX = "com.microsoft.emmx.canary:sandboxed_process";
+    EDGE_RENDERER_PREFIX = "com.microsoft.emmx.canary";
     RENDERER_THAW_INTERVAL_MS = 1e4;
     RENDERER_THAW_TIMEOUT_MS = 5e3;
     PAGE_PROBE_TIMEOUT_MS = 1500;
@@ -6133,7 +6133,9 @@ var init_claude_chrome_bridge = __esm({
       lastThawSweep = 0;
       thawInFlight = null;
       /**
-       * Exempt Edge's tab renderers from Android's cached-apps freezer.
+       * Exempt Edge's processes from Android's cached-apps freezer: the tab
+       * renderers, and since 1.8.1 the main and privileged processes, which
+       * Android also froze with the screen off (extension and DevTools went silent).
        *
        * When the Edge app is not in the foreground, Chromium drops its renderer
        * processes to cached priority and Android freezes them at the cgroup level
