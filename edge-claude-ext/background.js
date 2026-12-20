@@ -871,9 +871,30 @@ async function handleUploadImage(params) {
 }
 
 /** GIF creator — captures PNG frames, encodes via bridge's /gif endpoint */
-const gifState = { recording: false, frames: [], tabId: null, timer: null, maxTimer: null };
+const gifState = { recording: false, frames: [], tabId: null, timer: null, maxTimer: null, expiryTimer: null };
 const GIF_BRIDGE_URL = "http://127.0.0.1:18963/gif";
 const GIF_MAX_DURATION_MS = 60_000; // Hard cap: 60s max recording
+const GIF_MAX_FRAMES = 60; // 30s at 2 fps
+// Frames are full-screen PNG data URLs (~1-3 MB each on this phone), so a stopped
+// recording can hold 100+ MB in this persistent background page. Drop them once
+// exported, or after this long if export is never called.
+const GIF_FRAME_TTL_MS = 5 * 60_000;
+
+/** Stop capturing (idempotent); keeps the frames for export */
+function stopGifCapture() {
+  clearInterval(gifState.timer);
+  gifState.timer = null;
+  if (gifState.maxTimer) { clearTimeout(gifState.maxTimer); gifState.maxTimer = null; }
+  gifState.recording = false;
+  clearTimeout(gifState.expiryTimer);
+  gifState.expiryTimer = setTimeout(() => {
+    if (!gifState.recording && gifState.frames.length) {
+      addLog("info", `GIF: discarded ${gifState.frames.length} unexported frames after ${GIF_FRAME_TTL_MS / 60_000} min`);
+      gifState.frames = [];
+    }
+    gifState.expiryTimer = null;
+  }, GIF_FRAME_TTL_MS);
+}
 
 async function handleGifCreator(params) {
   const { action } = params;
@@ -884,26 +905,29 @@ async function handleGifCreator(params) {
       gifState.recording = true;
       gifState.frames = [];
       gifState.tabId = resolveTabId(params.tabId);
+      clearTimeout(gifState.expiryTimer);
+      gifState.expiryTimer = null;
 
-      // Capture at ~2fps (500ms intervals), max 30s / 60 frames
+      // Capture at ~2fps (500ms intervals), max 30s / 60 frames. A capture can
+      // take longer than the interval, so skip ticks while one is in flight
+      // and re-check the cap after it lands (both kept the frame count bounded).
+      let capturing = false;
       gifState.timer = setInterval(async () => {
-        if (gifState.frames.length >= 60) {
-          clearInterval(gifState.timer);
-          gifState.recording = false;
-          return;
-        }
+        if (capturing) return;
+        if (gifState.frames.length >= GIF_MAX_FRAMES) { stopGifCapture(); return; }
+        capturing = true;
         try {
           const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: "png" });
-          gifState.frames.push({ data: dataUrl, ts: Date.now() });
-        } catch {}
+          if (gifState.recording && gifState.frames.length < GIF_MAX_FRAMES) {
+            gifState.frames.push({ data: dataUrl, ts: Date.now() });
+          }
+        } catch {} finally { capturing = false; }
       }, 500);
 
       // Hard cap: stop recording after 60s even if stop_recording is never called
       gifState.maxTimer = setTimeout(() => {
         if (gifState.recording) {
-          clearInterval(gifState.timer);
-          gifState.recording = false;
-          gifState.maxTimer = null;
+          stopGifCapture();
           addLog("warn", `GIF: max duration (${GIF_MAX_DURATION_MS / 1000}s) reached, auto-stopped`);
         }
       }, GIF_MAX_DURATION_MS);
@@ -912,16 +936,15 @@ async function handleGifCreator(params) {
     }
     case "stop_recording": {
       if (!gifState.recording) return { error: "Not recording" };
-      clearInterval(gifState.timer);
-      if (gifState.maxTimer) { clearTimeout(gifState.maxTimer); gifState.maxTimer = null; }
-      gifState.recording = false;
+      stopGifCapture();
       return {
         result: `Recording stopped. ${gifState.frames.length} frames captured.`,
         frameCount: gifState.frames.length,
       };
     }
     case "export": {
-      if (gifState.frames.length === 0) return { error: "No frames captured. Start and stop a recording first." };
+      if (gifState.frames.length === 0) return { error: "No frames captured (or they expired 5 min after recording stopped). Start and stop a recording first." };
+      if (gifState.recording) stopGifCapture(); // exporting mid-recording ends it
 
       // Calculate inter-frame delay from timestamps
       const avgDelay = gifState.frames.length > 1
@@ -942,12 +965,19 @@ async function handleGifCreator(params) {
         const data = await resp.json();
         if (data.error) return { error: `GIF encoding failed: ${data.error}` };
 
+        // Exported: release the frames now rather than holding them until the
+        // next recording (a failed export keeps them for a retry until expiry).
+        const frameCount = gifState.frames.length;
+        gifState.frames = [];
+        clearTimeout(gifState.expiryTimer);
+        gifState.expiryTimer = null;
+
         const filename = params.filename || `recording_${Date.now()}.gif`;
         return {
           result: data.gif,
           filename,
           size: data.size,
-          frameCount: gifState.frames.length,
+          frameCount,
           type: "image/gif",
           encoding: "base64",
         };
