@@ -12,9 +12,11 @@
 #   is a workable override. pip has no post-build tag recheck, so it installs the
 #   freshly built wheel as-is — built against bionic, runs natively.
 #
-# Also pins the interpreter to python3.12, whose `sys.platform == "linux"` makes
-# sdists that hard-reject android (e.g. psutil 7.x: "platform android is not
-# supported") build cleanly. python3.13 reports "android" and those sdists abort.
+# Also prefers python3.12, whose `sys.platform == "linux"` makes sdists that
+# hard-reject android (e.g. psutil 7.x: "platform android is not supported")
+# build cleanly. python3.13+ reports "android" and those sdists abort. Current
+# Termux no longer ships 3.12, so without it this falls back to python3 (pure
+# Python tools and android-aware sdists still install) and says so.
 #
 # Usage:
 #   pip-tool-install.sh <pip-spec> [--bin name1,name2] [--with extra1,extra2]
@@ -23,11 +25,22 @@
 #   pip-tool-install.sh 'some-tool==1.2' --bin some-tool --with setuptools,wheel
 set -euo pipefail
 
-PY="${PIP_TOOL_PYTHON:-python3.12}"
+usage="usage: pip-tool-install.sh <pip-spec> [--bin n1,n2] [--with e1,e2]"
+case "${1:-}" in -h|--help) echo "$usage"; exit 0 ;; esac
+
+if [ -n "${PIP_TOOL_PYTHON:-}" ]; then
+  PY="$PIP_TOOL_PYTHON"
+elif command -v python3.12 >/dev/null; then
+  PY=python3.12
+else
+  PY=python3
+  echo "note: python3.12 not found; using $(python3 --version 2>&1). sdists that reject" \
+    "platform 'android' will fail to build (set PIP_TOOL_PYTHON to override)." >&2
+fi
 VENVROOT="${PIP_TOOL_VENVROOT:-$HOME/.local/share/pip-tools}"
 BINDIR="${PIP_TOOL_BINDIR:-$HOME/.local/bin}"
 
-spec="${1:?usage: pip-tool-install.sh <pip-spec> [--bin n1,n2] [--with e1,e2]}"
+spec="${1:?$usage}"
 shift || true
 bins=""; extras=""
 while [ $# -gt 0 ]; do

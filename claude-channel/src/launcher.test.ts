@@ -29,6 +29,7 @@ test("renderLauncher contains the pin, autoupdater-off, and literal shell vars",
   expect(out).toContain('BUN_BINARY_PATH="/bins/claude-2.1.175/claude-binary"');
   expect(out).toContain(`exec "${c.bunTermux}" "$@"`);
   expect(out).toContain('${CLAUDE_CODE_TMPDIR:-$PREFIX/tmp}'); // literal, not interpolated
+  expect(out).toContain(`export BUN_INSTALL="\${BUN_INSTALL:-${path.dirname(path.dirname(c.bunTermux))}}"`);
 });
 
 test("write then read round-trips the binary path; next vs stable name", () => {
