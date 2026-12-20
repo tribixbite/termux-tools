@@ -2180,7 +2180,22 @@ function refreshTabUrlsFromExtension(): Promise<void> {
 }
 cdpManager.setTabUrlRefresher(refreshTabUrlsFromExtension);
 
+/** Logged once: the native host can't start without Claude Code's npm cli.js. */
+let nativeHostMissingLogged = false;
+/** Consecutive native-host exits; drives the restart backoff below. */
+let nativeHostFailures = 0;
+
 function spawnNativeHost(): void {
+  // A native Claude Code install (ccx, the official installer) has no cli.js,
+  // and node exits 1 on a missing script; restarting that every 2 s forever
+  // spawned a node process per tick. Tools still work through HTTP /tool.
+  if (!require("fs").existsSync(CLI_PATH)) {
+    if (!nativeHostMissingLogged) {
+      log("warn", `Native host disabled: ${CLI_PATH} not found (needs the npm @anthropic-ai/claude-code package); tools still work through HTTP /tool`);
+      nativeHostMissingLogged = true;
+    }
+    return;
+  }
   if (nativeHost) {
     log("warn", "Native host already running, killing first");
     nativeHost.kill();
@@ -2243,13 +2258,18 @@ function spawnNativeHost(): void {
   readStderr().catch((err) => log("error", "readStderr unhandled:", err));
 
   // Handle process exit
+  const startedAt = Date.now();
   nativeHost.exited.then((code) => {
     log("warn", `Native host exited with code ${code}`);
     nativeHost = null;
+    // A host that ran for a minute counts as healthy; quick exits back off
+    // exponentially (2 s, 4 s, ... capped at 5 min) instead of a tight loop.
+    nativeHostFailures = Date.now() - startedAt > 60_000 ? 0 : nativeHostFailures + 1;
     // Auto-restart if we still have clients
     if (wsClients.size > 0) {
-      log("info", `Restarting native host in ${RECONNECT_DELAY_MS}ms (${wsClients.size} clients connected)`);
-      setTimeout(spawnNativeHost, RECONNECT_DELAY_MS);
+      const delay = Math.min(RECONNECT_DELAY_MS * 2 ** Math.max(0, nativeHostFailures - 1), 300_000);
+      log("info", `Restarting native host in ${delay}ms (${wsClients.size} clients connected)`);
+      setTimeout(spawnNativeHost, delay);
     }
   });
 }

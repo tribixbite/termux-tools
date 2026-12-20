@@ -125,6 +125,10 @@ export function runDetached(cmd: string[]): void {
     stdio: "ignore",
     detached: true,
   });
+  // Node reports a missing executable (ENOENT, e.g. no adb installed) as an
+  // async 'error' event, not a throw; unhandled, it kills the whole bridge.
+  // Fire-and-forget callers treat a failed spawn as non-fatal, so swallow it.
+  child.on("error", () => {});
   child.unref();
 }
 
