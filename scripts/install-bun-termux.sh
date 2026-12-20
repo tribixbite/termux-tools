@@ -3,7 +3,7 @@
 # install-bun-termux.sh
 #
 # Installs bun-termux (https://github.com/tribixbite/bun-on-termux) and the
-# launchers that run Bun-compiled glibc CLIs (OpenCode, Amp) through it.
+# launchers that run Bun-compiled glibc CLIs (OpenCode, Amp, omp) through it.
 #
 # Why
 # ---
@@ -32,6 +32,8 @@
 #   ~/.local/bin/opencode        launcher, if ~/.opencode/bin/opencode exists
 #   ~/.local/bin/amp             launcher, if ~/.amp/bin/amp exists (replaces the
 #                                installer's symlink to the raw glibc binary)
+#   ~/.local/bin/omp             launcher; omp's installer leaves the raw binary
+#                                there, which is moved to ~/.omp/bin/omp first
 #
 # Every file is replaced by atomic rename. bun-termux and the shim are mapped by
 # every running Bun process (including Claude Code sessions); overwriting them in
@@ -67,7 +69,7 @@ while [ "$#" -gt 0 ]; do
     --bun-version)  [ -n "${2:-}" ] || die "missing value for $1"; BUN_VERSION="$2"; shift ;;
     --bin-dir)      [ -n "${2:-}" ] || die "missing value for $1"; BIN_DIR="$2"; shift ;;
     --no-launchers) INSTALL_LAUNCHERS=0 ;;
-    -h|--help)      sed -n '2,46p' "$0"; exit 0 ;;
+    -h|--help)      sed -n '2,48p' "$0"; exit 0 ;;
     *) die "unknown parameter: $1" ;;
   esac
   shift
@@ -75,7 +77,7 @@ done
 
 [ "$(uname -m)" = "aarch64" ] || die "only aarch64 is supported (got $(uname -m))"
 [ -x "$PREFIX/glibc/lib/ld-linux-aarch64.so.1" ] ||
-  die "glibc runtime missing (pacman -S glibc-runner)"
+  die "glibc runtime missing (apt: pkg install glibc-repo && pkg install glibc-runner; pacman: pacman -S glibc-runner)"
 [ -z "$BUN_VERSION" ] || [[ "$BUN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   die "bad Bun version: $BUN_VERSION"
 
@@ -101,7 +103,7 @@ if [ "$REBUILD" = 0 ] && [ -x "$WRAPPER" ] && [ -f "$SHIM" ]; then
 else
   command -v clang >/dev/null || die "clang not found (pkg install clang)"
   command -v make >/dev/null || die "make not found (pkg install make)"
-  [ -d "$PREFIX/glibc/include" ] || die "glibc headers missing (pacman -S glibc)"
+  [ -d "$PREFIX/glibc/include" ] || die "glibc headers missing (reinstall glibc-runner; it depends on glibc)"
   if [ -z "$SRC" ]; then
     if [ -f "$HOME/git/bun-on-termux/src/bun-termux.c" ]; then
       SRC="$HOME/git/bun-on-termux"
@@ -175,11 +177,20 @@ EOF
 if [ "$INSTALL_LAUNCHERS" = 1 ]; then
   mkdir -p "$BIN_DIR"
   found=0
-  for entry in "opencode:$HOME/.opencode/bin/opencode" "amp:$HOME/.amp/bin/amp"; do
+  # omp's installer puts its glibc binary at $BIN_DIR/omp itself, and its own
+  # start check fails there ("not found": no glibc loader). Move the raw ELF
+  # aside so the launcher can take the name. Re-run after an omp self-update.
+  OMP_BINARY="$HOME/.omp/bin/omp"
+  if [ -f "$BIN_DIR/omp" ] && [ "$(head -c 4 "$BIN_DIR/omp" | od -An -c | tr -d ' \n')" = '177ELF' ]; then
+    mkdir -p "$(dirname "$OMP_BINARY")"
+    mv -f "$BIN_DIR/omp" "$OMP_BINARY"
+    log "moved the omp binary to $OMP_BINARY"
+  fi
+  for entry in "opencode:$HOME/.opencode/bin/opencode" "amp:$HOME/.amp/bin/amp" "omp:$OMP_BINARY"; do
     name="${entry%%:*}" binary="${entry#*:}"
     [ -x "$binary" ] || continue
     write_launcher "$name" "$binary"
     found=1
   done
-  [ "$found" = 1 ] || log "no OpenCode or Amp install found; no launchers written"
+  [ "$found" = 1 ] || log "no OpenCode, Amp or omp install found; no launchers written"
 fi
