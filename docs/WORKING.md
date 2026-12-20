@@ -57,7 +57,28 @@
   `cddacc6` (bridge: no-adb crash, native-host respawn loop), `5d06310` (--setup MCP registration);
   operad `1a462d08` (doctor bridge path, boot-hook path), `4dba2dc9` (status columns).
 
+- Round 2 on the Pixel 8 Pro (2026-12-20): `ad58703` pip-tool-install on Python 3.14 (venv sees
+  Termux packages; a failed C extension is replaced by Termux's python-<name>, tested glances/psutil
+  and maigret, which also needs `pkg install cmake`); `5ce721f` bridge --setup installs
+  android-tools, connects adb to the phone itself (auth-prompt wait, pairing walk-through, boot_id
+  serial choice) and gives GrapheneOS the CRX steps; `15e590e` background screenshots bring Edge
+  forward with am start, refocus no longer uses monkey (rotation lock); `f99fe60` ccx refreshes
+  launchers on no-op update/promote; bun-on-termux `5a66c70` Bun 1.5 (bunx rejected --config;
+  79/80 pass, 0 fail on 1.5.0) and setup.sh keeps an installed buno. The Pixel runs Bun 1.5.0
+  (1.3.10 kept at ~/.bun/buno-1.3.10); operad `8da43cfb` message reworded (amend, unpushed).
+
 ## Open
+- S25U behind: ccx stable 2.1.334 (latest 2.1.353), cdx 0.169.0 (0.179.0), agx 1.5.10 (1.6.1),
+  Bun 1.3.10 (1.5.0 tested on the Pixel). npm globals: claude-code 2.1.41 (only the bridge's
+  native-host fallback uses it), @openai/codex 0.149 (superseded by cdx), gemini-cli MISSING,
+  pi 1.9.0. `~/.local/bin/operad` has a /usr/bin/env shebang (fails from Claude Code's shell).
+- Non-debuggable Edge's DevTools socket stops answering after Edge sits in the background a while
+  (Pixel; answered at 60 s, not after ~1 h). Screenshots now work around it; other CDP-only tools
+  (resize, pen_stroke) don't. Applies to the S25U and Sagas since the 162 rollout.
+- After a bridge restart with Edge in the background, the extension didn't reconnect within the
+  15 s restore window (Pixel); it did once Edge was brought forward.
+- Bridge native host needs the npm cli.js; ccx's native binary isn't supported there. USER fallback
+  in spawnNativeHost is hardcoded "u0_a364".
 - Unreleased: termux-tools (claude-channel fixes, scripts), claude-chrome-android (bridge fixes),
   operadic and bun-on-termux fixes are committed only; the Pixel 8 Pro runs local builds of
   termux-tools, operadic and the bridge cli.js. Needs version bumps + publish (with permission).
