@@ -15,6 +15,9 @@
 # Usage:
 #   ./build.sh <edge-canary.apks>
 #   ./build.sh  # uses default path from AppManager exports
+#   EDGE_FIX_DEBUGGABLE=0 ./build.sh <edge-canary.apks>
+#       leaves the app non-debuggable (ART can use AOT code); the flags file is
+#       then read only while `settings get global debug_app` is the package
 #
 # Requirements: apktool, zipalign, apksigner, keytool, python3, java
 

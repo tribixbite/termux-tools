@@ -162,8 +162,12 @@ def validate_manifest(root, config_dir):
             ):
                 errors.append(f"component remains: {comp_type}|{comp_name}")
 
-        if app_elem.get(android_attr("debuggable")) != "true":
+        want_debuggable = debuggable_requested()
+        is_debuggable = app_elem.get(android_attr("debuggable")) == "true"
+        if want_debuggable and not is_debuggable:
             errors.append("application is not android:debuggable=true")
+        if not want_debuggable and is_debuggable:
+            errors.append("application is android:debuggable=true but EDGE_FIX_DEBUGGABLE=0")
 
     query_names = {
         elem.get(android_attr("name"))
@@ -195,6 +199,11 @@ def validate_manifest(root, config_dir):
             )
 
     return errors
+
+
+def debuggable_requested() -> bool:
+    """True unless EDGE_FIX_DEBUGGABLE=0: whether the build sets android:debuggable."""
+    return os.environ.get("EDGE_FIX_DEBUGGABLE", "1") != "0"
 
 
 def main():
@@ -243,13 +252,26 @@ def main():
     # (Ruled out 2026-09-03: debuggable does NOT affect the dark-theme bug — that
     # was the APKEditor MERGE reprocessing resources.arsc. Install the SPLIT
     # bundle, not the merged APK, to keep the dark theme working.)
-    print("\n=== Enabling command-line flag reading (android:debuggable) ===")
+    #
+    # EDGE_FIX_DEBUGGABLE=0 skips it. Chromium also reads the flags file when
+    # Settings.Global.debug_app names the package (CommandLineInitUtil checks
+    # debug_app OR isDebugAndroid()), so a non-debuggable build keeps its flags
+    # as long as `settings put global debug_app com.microsoft.emmx.canary` is set.
+    # Non-debuggable lets ART use AOT-compiled code (debuggable apps run JIT/
+    # interpreted) at the cost of depending on that setting.
     app_elem = root.find("application")
-    if app_elem is not None:
-        app_elem.set(android_attr("debuggable"), "true")
-        print("  [x] Set android:debuggable=true on <application>")
+    if not debuggable_requested():
+        print("\n=== Leaving <application> non-debuggable (EDGE_FIX_DEBUGGABLE=0) ===")
+        if app_elem is not None and app_elem.get(android_attr("debuggable")) is not None:
+            del app_elem.attrib[android_attr("debuggable")]
+        print("  [x] Flag reading relies on Settings.Global.debug_app")
     else:
-        print("  ERROR: <application> not found — cannot set debuggable!")
+        print("\n=== Enabling command-line flag reading (android:debuggable) ===")
+        if app_elem is not None:
+            app_elem.set(android_attr("debuggable"), "true")
+            print("  [x] Set android:debuggable=true on <application>")
+        else:
+            print("  ERROR: <application> not found — cannot set debuggable!")
 
     # Remove @null meta-data entries to avoid apktool compilation issues
     # (apktool compiles @null to @0x00000000 which GMS rejects as invalid)
