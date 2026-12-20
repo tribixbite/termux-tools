@@ -94,15 +94,26 @@ avoid both on 154.
 ### 3. Install the SPLIT bundle + set up CFC
 
 ```bash
-# provisions ONE device: split install + CFC extension + flags + debug_app
-./setup-cfc-device.sh <adb-serial>
+# provisions ONE device: USB debugging on + split install + CFC extension + flags + debug_app
+bash setup-cfc-device.sh <adb-serial>
+ADB="adb -P 5038" bash setup-cfc-device.sh <serial>   # a second adb server
+bash setup-cfc-device.sh --wipe <serial>              # replace a Play Store Edge (deletes its data)
+# offline zip: APKs + keyed extension + flags + bridge cli.js + this script as install.sh
+bash setup-cfc-device.sh --bundle edge-cfc-<version>.zip
 ```
 
 `setup-cfc-device.sh` installs the splits (never the merged APK), pushes the
-unpacked CFC extension to `/data/local/tmp/cfc-ext`, writes the Chromium
+unpacked CFC extension to `/data/local/tmp/cfc-ext` with the manifest `key`
+(so its id stays `defkpflanhkgnhdhdehfbmkhphboncdg`), writes the Chromium
 command-line flags (max V8/GPU memory for WebGL + telemetry DNS null-routing +
-`--load-extension`), and sets `debug_app` so Edge reads them. Then set
-**Settings → Appearance → Dark**.
+`--load-extension`), sets `debug_app` so Edge reads them, and checks over CDP
+that the extension loaded. Then set **Settings → Appearance → Dark**.
+
+Build non-debuggable (`EDGE_FIX_DEBUGGABLE=0 ./build.sh …`, about 20% less
+memory). Such a build reads the flags file only while **USB debugging stays on**
+(`adb_enabled=1`) and `debug_app` names Edge; the script turns USB debugging on.
+The zip from `--bundle` needs only bash and adb on the installing machine, and
+`BUNDLE-README.txt` becomes its `README.txt`.
 
 For the CFC bridge itself (WebSocket server + MCP relay + CRX build) see the
 `cfc-edge-bridge.md` skill. The bridge is a Termux process on `localhost:18963`;
@@ -122,6 +133,17 @@ loads the CFC extension and serves CDP. What moved since 154:
 - 154's OAID loader `k1p` is now classes2 `rkn` (`cr_OaidHelper`, loads the stripped `libmsaoaidsec`):
   added to `neutralize-libs.list`. The other drifted optional names (`w760`, `mj60`, Citrix) have no
   remaining reference to their stripped libraries.
+
+## Edge 162 drift (2026-12-20, 162.0.4471.0)
+
+Bundle from APKMirror (`.apkm`, Microsoft certificate SHA-256 `f6a17139…6b28`, same as 160). Aptoide only
+serves the base APK plus `config.en`, without the two required feature splits. What moved since 160:
+
+- KOOM (`com/kwai/koom`, `libkoom-*`), the Adjust OAID class and the MSA `bun/miitmdid` classes are gone
+  entirely; their `neutralize-libs.list` entries are now optional.
+- `BingNotificationService` moved from `split_chrome.apk` `classes.dex` to the split's `classes2.dex`;
+  `targeted-stubs.list` lists both locations as optional. Check the build log for the
+  `Stubbed 1 'requestDeviceToken'` line, since with both optional a further move would pass silently.
 
 After a version bump, check every optional miss against `strip-libs.list`: a stripped library whose loader
 was renamed is a launch crash (`UnsatisfiedLinkError`) waiting for that code path.
