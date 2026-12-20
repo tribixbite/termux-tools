@@ -83,7 +83,11 @@ smali/com/adjust/sdk/Adjust.smali|gdprForgetMe
 # Edge decides to register (observed after a signed-in token refresh). Stubbing the
 # entry point means no token request and no callback; the native side simply never
 # hears back. The feature is also disabled via command-line-flags.list.
-split_chrome.apk:smali/org/chromium/chrome/browser/edge_bing_notification/BingNotificationService.smali|requestDeviceToken
+# Edge 154-160 ship the class in split_chrome.apk classes.dex; 162 moved it to the
+# split's classes2.dex. Both are optional so either layout builds; check the build
+# log for the [x] Stubbed 'requestDeviceToken' line.
+?split_chrome.apk:smali/org/chromium/chrome/browser/edge_bing_notification/BingNotificationService.smali|requestDeviceToken
+?split_chrome.apk:smali_classes2/org/chromium/chrome/browser/edge_bing_notification/BingNotificationService.smali|requestDeviceToken
 # TODO: the only other callers of BingNotificationPushServiceOrigin.a() are the manual
 # edge://settings notification DEBUG page (EdgeNotificationDebugSettings.onViewCreated and
 # its onClick handler), which would hit the same null Firebase instance if opened. Stubbing

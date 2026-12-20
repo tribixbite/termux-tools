@@ -9,7 +9,8 @@
 ?smali/w760.smali
 
 # -- KOOM heap analysis native libs (koom-fast-dump, koom-strip-dump, kwai-android-base) --
-smali_classes2/com/kwai/koom/base/CommonConfig$Builder$build$6.smali
+# Optional: Edge 162 dropped KOOM entirely (no com/kwai classes, no koom libs).
+?smali_classes2/com/kwai/koom/base/CommonConfig$Builder$build$6.smali
 
 # -- Tencent Matrix trace-canary in static initializers --
 ?smali_classes3/com/tencent/matrix/trace/tracer/SignalAnrTracer.smali
@@ -36,11 +37,12 @@ smali_classes2/com/kwai/koom/base/CommonConfig$Builder$build$6.smali
 smali_classes2/com/microsoft/bing/speechlib/OpusEncoder.smali
 
 # -- MSAOAID (Adjust SDK advertising ID, device fingerprinting) --
-smali/com/adjust/sdk/oaid/AdjustOaid.smali
+# Edge 162 removed the Adjust OAID and MSA (bun/miitmdid) classes.
+?smali/com/adjust/sdk/oaid/AdjustOaid.smali
 ?smali_classes3/k1p.smali
 # Edge 160: the same OaidHelper loader is classes2 rkn (cr_OaidHelper, loads msaoaidsec)
 ?smali_classes2/rkn.smali
-smali/com/bun/miitmdid/core/CertChecker.smali
+?smali/com/bun/miitmdid/core/CertChecker.smali
 
 # -- ARCore (augmented reality, WebXR) --
 # No loadLibrary call found in DEX — loaded from native side only.
