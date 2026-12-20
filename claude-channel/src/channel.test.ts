@@ -109,3 +109,14 @@ test("rollback re-fetches when the archived binary was pruned", async () => {
   expect(r.refetched).toBe(true);
   expect(existsSync(plat.binaryPath("2.1.175"))).toBe(true);
 });
+
+test("a no-op update or promote still rewrites the launcher (template changes)", async () => {
+  const { ctx, plat } = setup();
+  await update(plat, ctx);
+  promote(plat, ctx);
+  plat.launchers = { next: null, stable: null }; // as if the launchers predate this template
+  expect((await update(plat, ctx)).action).toBe("current");
+  expect(promote(plat, ctx).action).toBe("noop");
+  expect(plat.launchers.next).toBe(plat.binaryPath("2.1.175"));
+  expect(plat.launchers.stable).toBe(plat.binaryPath("2.1.175"));
+});

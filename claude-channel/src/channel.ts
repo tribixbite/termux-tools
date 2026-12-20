@@ -12,6 +12,10 @@ export async function update(platform: Platform, ctx: Ctx, channel: Channel = "l
   const state = loadState(ctx);
   const target = pin ?? (await platform.resolveLatest(channel));
   if (state.next && state.next.version === target && existsSync(state.next.binary)) {
+    // Rewrite the launcher anyway: its template changes between termux-tools
+    // releases (env, DNS hint), and otherwise only a new Claude Code version
+    // would ever pick that up.
+    platform.writeLauncher("next", state.next.binary);
     return { action: "current", from: state.next.version, to: target };
   }
   const binary = await platform.fetchBinary(target);
@@ -37,6 +41,7 @@ export function promote(platform: Platform, ctx: Ctx): PromoteResult {
   const state = loadState(ctx);
   if (!state.next) throw new Error("no 'next' channel installed — run `ccx update` first");
   if (state.stable && state.stable.version === state.next.version) {
+    platform.writeLauncher("stable", state.stable.binary); // refresh the template, as in update()
     return { action: "noop", from: state.stable.version, to: state.next.version };
   }
   if (state.stable) {
