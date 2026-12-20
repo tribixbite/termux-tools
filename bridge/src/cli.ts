@@ -257,12 +257,18 @@ async function cmdSetup(): Promise<void> {
     console.log(`Bun: ${bunCheck.stdout.trim()}`);
   }
 
-  // --- Register MCP server in Claude Code settings.json ---
-  const claudeDir = resolve(process.env.HOME ?? "~", ".claude");
+  // --- Register the MCP server with Claude Code (user scope) ---
+  // Claude Code reads user MCP servers from ~/.claude.json, which
+  // `claude mcp add --scope user` maintains; an "mcpServers" key in
+  // ~/.claude/settings.json is ignored (earlier versions wrote there, so the
+  // tools never loaded on a fresh install).
+  const home = process.env.HOME ?? "~";
+  const claudeDir = resolve(home, ".claude");
   const settingsPath = resolve(claudeDir, "settings.json");
+  const claudeJsonPath = resolve(home, ".claude.json");
 
   // Resolve the path to this CLI for the MCP command
-  // When installed globally: ~/.bun/install/global/node_modules/claude-chrome-android/dist/cli.js
+  // When installed globally: $PREFIX/lib/node_modules/claude-chrome-android/dist/cli.js
   // When running via npx: use "npx" as command
   const cliPath = typeof __filename !== "undefined" ? __filename : "";
   let mcpCommand: string;
@@ -279,33 +285,42 @@ async function cmdSetup(): Promise<void> {
   }
 
   try {
-    if (!existsSync(claudeDir)) {
-      mkdirSync(claudeDir, { recursive: true });
-    }
-
-    let settings: Record<string, unknown> = {};
-    if (existsSync(settingsPath)) {
-      settings = JSON.parse(readFileSync(settingsPath, "utf-8"));
-    }
-
-    const mcpServers = (settings.mcpServers ?? {}) as Record<string, unknown>;
-
-    // Always set/update the entry so stale paths get corrected
-    const existing = mcpServers["cfc-bridge"] as Record<string, unknown> | undefined;
-    const desired = { command: mcpCommand, args: mcpArgs };
-    const changed =
-      !existing ||
-      existing.command !== desired.command ||
-      JSON.stringify(existing.args) !== JSON.stringify(desired.args);
-
-    if (changed) {
-      mcpServers["cfc-bridge"] = desired;
-      settings.mcpServers = mcpServers;
-      writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
-      console.log(`Registered MCP server "cfc-bridge" in ${settingsPath}`);
-      console.log(`  command: ${mcpCommand} ${mcpArgs.join(" ")}`);
+    // Preferred: let Claude Code write its own config (it rewrites ~/.claude.json
+    // often, so a direct edit could race a running session). remove first so a
+    // stale path is replaced; it fails harmlessly when nothing is registered.
+    const claudeCli = spawnSync("claude", ["--version"], { stdio: "pipe", encoding: "utf-8" });
+    if (claudeCli.status === 0) {
+      spawnSync("claude", ["mcp", "remove", "--scope", "user", "cfc-bridge"], { stdio: "pipe" });
+      const add = spawnSync(
+        "claude",
+        ["mcp", "add", "--scope", "user", "cfc-bridge", "--", mcpCommand, ...mcpArgs],
+        { stdio: "pipe", encoding: "utf-8" },
+      );
+      if (add.status !== 0) throw new Error(`claude mcp add failed: ${(add.stderr || add.stdout).trim()}`);
+      console.log(`Registered MCP server "cfc-bridge" (user scope, ${claudeJsonPath})`);
     } else {
-      console.log(`MCP server already registered in ${settingsPath}`);
+      // No claude on PATH yet: write the same user-scope entry directly.
+      const config: Record<string, unknown> = existsSync(claudeJsonPath)
+        ? JSON.parse(readFileSync(claudeJsonPath, "utf-8"))
+        : {};
+      const servers = (config.mcpServers ?? {}) as Record<string, unknown>;
+      servers["cfc-bridge"] = { type: "stdio", command: mcpCommand, args: mcpArgs, env: {} };
+      config.mcpServers = servers;
+      writeFileSync(claudeJsonPath, JSON.stringify(config, null, 2) + "\n");
+      console.log(`Registered MCP server "cfc-bridge" in ${claudeJsonPath} (claude not on PATH)`);
+    }
+    console.log(`  command: ${mcpCommand} ${mcpArgs.join(" ")}`);
+
+    // Drop the ignored entry earlier versions left in settings.json.
+    if (existsSync(settingsPath)) {
+      const settings = JSON.parse(readFileSync(settingsPath, "utf-8")) as Record<string, unknown>;
+      const legacy = settings.mcpServers as Record<string, unknown> | undefined;
+      if (legacy && "cfc-bridge" in legacy) {
+        delete legacy["cfc-bridge"];
+        if (Object.keys(legacy).length === 0) delete settings.mcpServers;
+        writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+        console.log(`Removed the unused cfc-bridge entry from ${settingsPath}`);
+      }
     }
   } catch (err) {
     console.error(`Failed to register MCP server: ${(err as Error).message}`);
