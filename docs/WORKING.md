@@ -13,6 +13,10 @@
 - Released 1.2.0: tag `termux-tools-v1.2.0`, on npm with both installers, GitHub release created.
 - bun-on-termux `ade4048`: `make install`, `setup.sh` and `download-official-bun.sh` now
   replace bun-termux / bun-shim.so / buno by rename (were cp-in-place, crashing live Bun processes).
+- `1675ecc` bridge: `Network.enable` with zero body buffers (Edge kept up to 10 MB per attached
+  tab), one shared `attachSession()`, sessions pruned on `Target.detachedFromTarget`. `4b7c33e`
+  extension: GIF frames freed after export or 5 min. Both deployed (bridge restarted via operad,
+  background.js pushed to /data/local/tmp/cfc-ext and reloaded) and tested live.
 - bun-on-termux `5b72dbc`: a failed atomic install deletes its temp file and exits non-zero;
   docs say `grun` is for `--version` checks only; setup.sh no longer claims a grun fallback.
 
@@ -20,7 +24,14 @@
 - No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
 - Pi fails on Bun 1.3.10 (undici `markAsUncloneable`).
 - bun-on-termux `wrappers/bun-minimal` (repo file, not installed by setup.sh) still runs Bun via grun.
-- Edge Canary memory audit (>1 GB with 5 tabs) in progress.
+- Edge Canary memory (audit 2026-12-20, Edge 154, backgrounded): ~0.6 GB PSS live — browser
+  ~250 MB (allocator slack after 14 h), extensions ~150 MB (uBlock 54, Tampermonkey 39, Dark Reader
+  ~35, CFC 25), GPU 113 MB idle; 24 h peaks browser 565 / GPU 336 / single tab 651 MB. User
+  decisions pending: remove Dark Reader/Tampermonkey, lower `--force-gpu-mem-available-mb` (2048,
+  conflicts with 3D), periodic Edge restart, trim uBlock lists. Not measured: foreground with 5
+  loaded tabs, any flag A/B.
+- Bridge session pruning on tab close not tested end to end (tabs can't be created while the phone
+  is locked); the detach event itself was verified on Edge 154.
 - No omp launcher: `~/.local/bin/omp` is the binary itself (its self-updater writes there).
 - An Amp self-update may restore `~/.local/bin/amp` as a symlink to the raw glibc binary;
   re-run `install-bun-termux`.
