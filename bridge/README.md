@@ -199,8 +199,16 @@ and the last reason).
 
 ## Changelog
 
-### Unreleased
+### 1.8.0
 
+- `--setup` installs adb (`android-tools`) when it is missing, connects it to the phone itself (`adb connect 127.0.0.1:5555`, waits for the "Allow USB debugging" prompt, and in a terminal walks through Wireless debugging pairing and pins port 5555), and picks this phone when several devices are listed
+- `--setup` registers the MCP server with `claude mcp add --scope user` (`~/.claude.json`). It used to write `~/.claude/settings.json`, which Claude Code does not read for MCP servers, so on a fresh install the tools never appeared; that stale entry is removed
+- GrapheneOS: Edge ignores the flags file there, so `--setup` copies the packaged CRX to Download and prints Edge's "Extension install by crx" steps instead of sideloading
+- The bridge no longer crashes at startup when adb is not installed
+- Without Claude Code's npm `cli.js` (a native install, e.g. via `ccx`), the native host is skipped with one log line instead of being respawned every 2 s; a native host that keeps exiting backs off up to 5 minutes. Tools work through HTTP `/tool`
+- A screenshot with Edge in the background and CDP unable to capture brings Edge forward with `am start`, captures, and returns to the previous app (not with the screen off, locked or in a call). A non-debuggable Edge can stop answering on its DevTools socket while backgrounded
+- Returning to the previous app no longer uses `monkey`, which changed the rotation lock
+- Extension 1.14.1: GIF frames are released after export or after 5 minutes
 - A tool call that finds no extension connected now recovers instead of failing at once: it waits for a still-running Edge to reconnect, or starts Edge again when Android has killed it in the background (see "Working while Edge is in the background", item 4). The `503` now carries the reason. `/health` counts relaunches in `cdp.background.edgeRelaunches`
 - The MCP relay waits 70 s for a tool (was 35 s) so it outlasts a relaunch plus the bridge's own 30 s tool timeout
 - `navigate` (extension 1.14.0) no longer waits for the load event alone. It returns once the new page is past DOMContentLoaded and quiet: no script or fetch/XHR request younger than 5 s in flight and no change in the DOM's size for 1 s (0.4 s after the load event). Images, iframes and beacons don't count, so a hanging ad no longer holds it for 15 s; a fetch a script starts after DOMContentLoaded does. A `#fragment` navigation returns on the load event. The 15 s cap is unchanged

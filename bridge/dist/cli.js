@@ -3873,6 +3873,8 @@ function runDetached(cmd) {
     stdio: "ignore",
     detached: true
   });
+  child.on("error", () => {
+  });
   child.unref();
 }
 function spawnProcess(cmd, env) {
@@ -4644,6 +4646,13 @@ function refreshTabUrlsFromExtension() {
   });
 }
 function spawnNativeHost() {
+  if (!require("fs").existsSync(CLI_PATH)) {
+    if (!nativeHostMissingLogged) {
+      log("warn", `Native host disabled: ${CLI_PATH} not found (needs the npm @anthropic-ai/claude-code package); tools still work through HTTP /tool`);
+      nativeHostMissingLogged = true;
+    }
+    return;
+  }
   if (nativeHost) {
     log("warn", "Native host already running, killing first");
     nativeHost.kill();
@@ -4697,12 +4706,15 @@ function spawnNativeHost() {
   };
   readStdout().catch((err) => log("error", "readStdout unhandled:", err));
   readStderr().catch((err) => log("error", "readStderr unhandled:", err));
+  const startedAt = Date.now();
   nativeHost.exited.then((code) => {
     log("warn", `Native host exited with code ${code}`);
     nativeHost = null;
+    nativeHostFailures = Date.now() - startedAt > 6e4 ? 0 : nativeHostFailures + 1;
     if (wsClients.size > 0) {
-      log("info", `Restarting native host in ${RECONNECT_DELAY_MS}ms (${wsClients.size} clients connected)`);
-      setTimeout(spawnNativeHost, RECONNECT_DELAY_MS);
+      const delay = Math.min(RECONNECT_DELAY_MS * 2 ** Math.max(0, nativeHostFailures - 1), 3e5);
+      log("info", `Restarting native host in ${delay}ms (${wsClients.size} clients connected)`);
+      setTimeout(spawnNativeHost, delay);
     }
   });
 }
@@ -5030,7 +5042,7 @@ function shutdown() {
   log("info", "Bridge stopped");
   process.exit(0);
 }
-var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, RELAUNCH_EDGE, EXTENSION_RECONNECT_WAIT_MS, EDGE_RELAUNCH_WAIT_MS, EDGE_PROCESS_START_WAIT_MS, EDGE_ACTIVITY_SETTLE_MS, EDGE_RELAUNCH_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, server, TEST_PAGE_HTML;
+var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, RELAUNCH_EDGE, EXTENSION_RECONNECT_WAIT_MS, EDGE_RELAUNCH_WAIT_MS, EDGE_PROCESS_START_WAIT_MS, EDGE_ACTIVITY_SETTLE_MS, EDGE_RELAUNCH_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, nativeHostMissingLogged, nativeHostFailures, server, TEST_PAGE_HTML;
 var init_claude_chrome_bridge = __esm({
   "../claude-chrome-bridge.ts"() {
     init_import_meta_shim();
@@ -5542,14 +5554,22 @@ var init_claude_chrome_bridge = __esm({
             log("debug", `CDP: Page.captureScreenshot failed, falling back to ADB screencap \u2014 ${err.message}`);
           }
         }
+        let restore = null;
         try {
           const focus = runSync(adb("shell", "dumpsys", "window"), { timeoutMs: 3e3 });
           const focusLine = focus.stdout.toString().split("\n").find((l) => l.includes("mCurrentFocus")) ?? "";
           if (focus.exitCode === 0 && !focusLine.includes("com.microsoft.emmx.canary")) {
-            return {
-              error: "Screenshot not available: CDP capture failed and Edge is not the foreground app, so ADB screencap would capture a different app",
-              final: true
-            };
+            const state = this.readDeviceState();
+            const blocked = !state.awake ? "the screen is off" : state.keyguard ? "the phone is locked" : state.inCall ? "a phone call is active" : "";
+            if (blocked) {
+              return {
+                error: `Screenshot not available: CDP capture failed and Edge is not the foreground app (${blocked}, so it was not brought forward)`,
+                final: true
+              };
+            }
+            runSync(adb("shell", "am", "start", "-n", "com.microsoft.emmx.canary/com.microsoft.ruby.Main"), { timeoutMs: 5e3 });
+            await new Promise((r) => setTimeout(r, EDGE_ACTIVITY_SETTLE_MS));
+            restore = state;
           }
         } catch {
         }
@@ -5566,6 +5586,8 @@ var init_claude_chrome_bridge = __esm({
             }
           }
         } catch {
+        } finally {
+          if (restore) this.refocus(restore, "screencap screenshot");
         }
         return { error: "Screenshot not available (CDP Page.captureScreenshot failed and ADB screencap failed)" };
       }
@@ -5818,13 +5840,37 @@ var init_claude_chrome_bridge = __esm({
       refocus(previous, why) {
         const edge = "com.microsoft.emmx.canary";
         if (previous.taskPackage && previous.taskPackage !== edge) {
-          const launch = runSync(
-            adb("shell", "monkey", "-p", previous.taskPackage, "-c", "android.intent.category.LAUNCHER", "1"),
-            { timeoutMs: 8e3 }
-          );
-          if (launch.exitCode === 0 && !/No activities found|aborted/i.test(launch.stdout.toString())) {
-            log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
-            return;
+          const resolved = runSync(
+            adb(
+              "shell",
+              "cmd",
+              "package",
+              "resolve-activity",
+              "--brief",
+              "-a",
+              "android.intent.action.MAIN",
+              "-c",
+              "android.intent.category.LAUNCHER",
+              previous.taskPackage
+            ),
+            { timeoutMs: 5e3 }
+          ).stdout.toString().trim().split("\n").pop() ?? "";
+          if (/^\S+\/\S+$/.test(resolved)) {
+            const launch = runSync(adb(
+              "shell",
+              "am",
+              "start",
+              "-a",
+              "android.intent.action.MAIN",
+              "-c",
+              "android.intent.category.LAUNCHER",
+              "-n",
+              resolved
+            ), { timeoutMs: 8e3 });
+            if (launch.exitCode === 0 && !/Error/.test(launch.stdout.toString() + launch.stderr.toString())) {
+              log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
+              return;
+            }
           }
         }
         if (!previous.focus || previous.focus.startsWith(`${edge}/`)) return;
@@ -6334,6 +6380,8 @@ var init_claude_chrome_bridge = __esm({
     wsClients = /* @__PURE__ */ new Set();
     TAB_URL_REFRESH_TIMEOUT_MS = 5e3;
     cdpManager.setTabUrlRefresher(refreshTabUrlsFromExtension);
+    nativeHostMissingLogged = false;
+    nativeHostFailures = 0;
     server = createBridgeServer({
       hostname: WS_HOST,
       port: WS_PORT,
@@ -6977,12 +7025,33 @@ function resolveAdbSerial(sp) {
   const env = process.env.ADB_SERIAL || process.env.BRIDGE_ADB_SERIAL || "";
   if (env && online.some((d) => d.serial === env)) return env;
   if (online.length === 1) return online[0].serial;
-  if (online.length > 1) return env || online[0].serial;
+  if (online.length > 1) {
+    let localBootId = "";
+    try {
+      localBootId = (0, import_fs.readFileSync)("/proc/sys/kernel/random/boot_id", "utf-8").trim();
+    } catch {
+    }
+    if (localBootId) {
+      const self = online.find((d) => {
+        const r = sp(
+          "adb",
+          ["-s", d.serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"],
+          { stdio: "pipe", encoding: "utf-8", timeout: 3e3 }
+        );
+        return r.status === 0 && String(r.stdout).trim() === localBootId;
+      });
+      if (self) return self.serial;
+    }
+    return online[0].serial;
+  }
   return "";
 }
 function runAdb(sp, serial, args) {
   const base = serial ? ["-s", serial] : [];
   return sp("adb", [...base, ...args], { stdio: "pipe", encoding: "utf-8" });
+}
+function adbOnline(sp) {
+  return resolveAdbSerial(sp) !== "";
 }
 function detectEdgePkg(sp, serial) {
   for (const pkg of EDGE_PACKAGES) {
@@ -7052,8 +7121,8 @@ async function cmdStop() {
 async function cmdSetup() {
   console.log(`claude-chrome-android v${PKG_VERSION} \u2014 setup
 `);
-  const isTermux = (0, import_fs.existsSync)("/data/data/com.termux/files/usr/bin/bash");
-  if (!isTermux) {
+  const isTermux2 = (0, import_fs.existsSync)("/data/data/com.termux/files/usr/bin/bash");
+  if (!isTermux2) {
     console.warn("Warning: This doesn't look like Termux. Setup is designed for Android/Termux.\n");
   }
   console.log(`Runtime: Node.js ${process.version}`);
@@ -7062,8 +7131,10 @@ async function cmdSetup() {
   if (bunCheck.status === 0) {
     console.log(`Bun: ${bunCheck.stdout.trim()}`);
   }
-  const claudeDir = (0, import_path2.resolve)(process.env.HOME ?? "~", ".claude");
+  const home = process.env.HOME ?? "~";
+  const claudeDir = (0, import_path2.resolve)(home, ".claude");
   const settingsPath = (0, import_path2.resolve)(claudeDir, "settings.json");
+  const claudeJsonPath = (0, import_path2.resolve)(home, ".claude.json");
   const cliPath = typeof __filename !== "undefined" ? __filename : "";
   let mcpCommand;
   let mcpArgs;
@@ -7075,25 +7146,34 @@ async function cmdSetup() {
     mcpArgs = ["claude-chrome-android", "--mcp"];
   }
   try {
-    if (!(0, import_fs.existsSync)(claudeDir)) {
-      (0, import_fs.mkdirSync)(claudeDir, { recursive: true });
-    }
-    let settings = {};
-    if ((0, import_fs.existsSync)(settingsPath)) {
-      settings = JSON.parse((0, import_fs.readFileSync)(settingsPath, "utf-8"));
-    }
-    const mcpServers = settings.mcpServers ?? {};
-    const existing = mcpServers["cfc-bridge"];
-    const desired = { command: mcpCommand, args: mcpArgs };
-    const changed = !existing || existing.command !== desired.command || JSON.stringify(existing.args) !== JSON.stringify(desired.args);
-    if (changed) {
-      mcpServers["cfc-bridge"] = desired;
-      settings.mcpServers = mcpServers;
-      (0, import_fs.writeFileSync)(settingsPath, JSON.stringify(settings, null, 2) + "\n");
-      console.log(`Registered MCP server "cfc-bridge" in ${settingsPath}`);
-      console.log(`  command: ${mcpCommand} ${mcpArgs.join(" ")}`);
+    const claudeCli = spawnSync2("claude", ["--version"], { stdio: "pipe", encoding: "utf-8" });
+    if (claudeCli.status === 0) {
+      spawnSync2("claude", ["mcp", "remove", "--scope", "user", "cfc-bridge"], { stdio: "pipe" });
+      const add = spawnSync2(
+        "claude",
+        ["mcp", "add", "--scope", "user", "cfc-bridge", "--", mcpCommand, ...mcpArgs],
+        { stdio: "pipe", encoding: "utf-8" }
+      );
+      if (add.status !== 0) throw new Error(`claude mcp add failed: ${(add.stderr || add.stdout).trim()}`);
+      console.log(`Registered MCP server "cfc-bridge" (user scope, ${claudeJsonPath})`);
     } else {
-      console.log(`MCP server already registered in ${settingsPath}`);
+      const config = (0, import_fs.existsSync)(claudeJsonPath) ? JSON.parse((0, import_fs.readFileSync)(claudeJsonPath, "utf-8")) : {};
+      const servers = config.mcpServers ?? {};
+      servers["cfc-bridge"] = { type: "stdio", command: mcpCommand, args: mcpArgs, env: {} };
+      config.mcpServers = servers;
+      (0, import_fs.writeFileSync)(claudeJsonPath, JSON.stringify(config, null, 2) + "\n");
+      console.log(`Registered MCP server "cfc-bridge" in ${claudeJsonPath} (claude not on PATH)`);
+    }
+    console.log(`  command: ${mcpCommand} ${mcpArgs.join(" ")}`);
+    if ((0, import_fs.existsSync)(settingsPath)) {
+      const settings = JSON.parse((0, import_fs.readFileSync)(settingsPath, "utf-8"));
+      const legacy = settings.mcpServers;
+      if (legacy && "cfc-bridge" in legacy) {
+        delete legacy["cfc-bridge"];
+        if (Object.keys(legacy).length === 0) delete settings.mcpServers;
+        (0, import_fs.writeFileSync)(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+        console.log(`Removed the unused cfc-bridge entry from ${settingsPath}`);
+      }
     }
   } catch (err) {
     console.error(`Failed to register MCP server: ${err.message}`);
@@ -7290,6 +7370,113 @@ Edge not installed. Install Edge Canary, then re-run:
   else console.log("Still don't see Edge installed \u2014 skipping the rest of setup.");
   return pkg;
 }
+function isTermux() {
+  return (process.env.PREFIX ?? "").includes("com.termux");
+}
+async function ensureAdb(sp, interactive) {
+  if (sp("adb", ["version"], { stdio: "pipe" }).status !== 0) {
+    if (!isTermux()) {
+      console.log("\nadb not found. Install Android platform-tools and re-run setup.");
+      return false;
+    }
+    console.log("\nadb not found; installing android-tools (pkg install android-tools)...");
+    const r = sp("pkg", ["install", "-y", "android-tools"], { stdio: "inherit" });
+    if (r.status !== 0 || sp("adb", ["version"], { stdio: "pipe" }).status !== 0) {
+      console.log("Could not install android-tools. Run: pkg install android-tools");
+      return false;
+    }
+  }
+  sp("adb", ["start-server"], { stdio: "pipe", timeout: 15e3 });
+  if (adbOnline(sp)) return true;
+  sp("adb", ["connect", "127.0.0.1:5555"], { stdio: "pipe", timeout: 1e4 });
+  if (adbOnline(sp)) return true;
+  if (await awaitAuthorization(sp)) return true;
+  const steps = [
+    "Connect adb to this phone (once):",
+    "  1. Settings > About phone: tap Build number 7 times (Developer options).",
+    "  2. Developer options > Wireless debugging: on (needs Wi-Fi), then",
+    '     "Pair device with pairing code". Split-screen Termux with Settings.',
+    "  3. adb pair 127.0.0.1:<pairing port> <code>",
+    "  4. adb connect 127.0.0.1:<port shown under Wireless debugging>",
+    "  5. adb tcpip 5555   (then later reconnects are: adb connect 127.0.0.1:5555)"
+  ];
+  if (!interactive) {
+    console.log("\n" + steps.join("\n"));
+    return false;
+  }
+  console.log("\n" + steps.slice(0, 3).join("\n"));
+  const pair = (await ask("\nPairing port and code (e.g. 37011 482913), Enter to skip: ")).split(/\s+/).filter(Boolean);
+  if (pair.length !== 2) {
+    console.log("Skipped adb pairing.");
+    return false;
+  }
+  const paired = sp("adb", ["pair", `127.0.0.1:${pair[0]}`, pair[1]], { stdio: "inherit", timeout: 3e4 });
+  if (paired.status !== 0) {
+    console.log("Pairing failed; re-run setup to retry.");
+    return false;
+  }
+  const port = await ask("Port shown under Wireless debugging (IP address & Port): ");
+  if (!/^\d+$/.test(port)) {
+    console.log("Skipped adb connect.");
+    return false;
+  }
+  sp("adb", ["connect", `127.0.0.1:${port}`], { stdio: "inherit", timeout: 15e3 });
+  if (!adbOnline(sp)) await awaitAuthorization(sp);
+  if (!adbOnline(sp)) {
+    console.log("adb connect failed; check the port and re-run setup.");
+    return false;
+  }
+  sp("adb", ["-s", `127.0.0.1:${port}`, "tcpip", "5555"], { stdio: "inherit", timeout: 15e3 });
+  await sleep(3e3);
+  sp("adb", ["connect", "127.0.0.1:5555"], { stdio: "inherit", timeout: 15e3 });
+  return adbOnline(sp);
+}
+async function awaitAuthorization(sp) {
+  const pending = listAdbDevices(sp).filter((d) => d.state === "unauthorized");
+  if (pending.length === 0) return false;
+  console.log('\nOn the phone: allow the "USB debugging" prompt with "Always allow" ticked (it can');
+  console.log("appear twice, once per connection; allow both). Waiting up to 60 s...");
+  for (let i = 1; i <= 20; i++) {
+    await sleep(3e3);
+    if (adbOnline(sp)) return true;
+    if (i % 5 !== 0) continue;
+    for (const d of pending) {
+      if (d.serial.includes(":")) {
+        sp("adb", ["disconnect", d.serial], { stdio: "pipe", timeout: 5e3 });
+        sp("adb", ["connect", d.serial], { stdio: "pipe", timeout: 1e4 });
+      }
+    }
+    if (adbOnline(sp)) return true;
+  }
+  console.log("Still unauthorized; accept the prompt and re-run setup.");
+  return false;
+}
+function isGrapheneOS(sp, serial) {
+  const r = runAdb(sp, serial, ["shell", "pm", "list", "packages", "app.grapheneos.apps"]);
+  return r.status === 0 && (r.stdout ?? "").includes("app.grapheneos.apps");
+}
+function installCrxForGrapheneOS(sp, serial) {
+  const crx = (0, import_path2.resolve)(selfDir(), "claude-code-bridge.crx");
+  if (!(0, import_fs.existsSync)(crx)) {
+    console.log("\nGrapheneOS: no packaged CRX found next to the bridge; build one with scripts/build-crx.js.");
+    return false;
+  }
+  const dest = "/sdcard/Download/claude-code-bridge.crx";
+  const r = runAdb(sp, serial, ["push", crx, dest]);
+  if (r.status !== 0) {
+    console.log(`
+Could not copy the CRX to ${dest}.`);
+    return false;
+  }
+  console.log(`
+GrapheneOS ignores Edge's flags file, so the extension is installed from a CRX instead.`);
+  console.log(`Copied it to ${dest}. In Edge:`);
+  console.log("  1. Settings > About Microsoft Edge: tap the version line 7 times.");
+  console.log('  2. Back to Settings > Developer options > "Extension install by crx".');
+  console.log("  3. Choose .crx file > Download > claude-code-bridge.crx > OK > Add.");
+  console.log("A CRX install does not auto-update: repeat with a newer CRX after updating this package.");
+  return true;
+}
 async function probeEdge(sp) {
   const serial = resolveAdbSerial(sp);
   const hasAdb = serial !== "";
@@ -7303,7 +7490,8 @@ async function probeEdge(sp) {
     patched: hasAdb && edgePkg ? edgeIsPatched(sp, serial, edgePkg) : null,
     extPushed: hasAdb ? extPushed(sp, serial) : false,
     flagsLoadExt: hasAdb ? flagsLoadExt(sp, serial) : false,
-    clients: await bridgeClientCount()
+    clients: await bridgeClientCount(),
+    graphene: hasAdb ? isGrapheneOS(sp, serial) : false
   };
 }
 function printEdgeStatus(s) {
@@ -7312,7 +7500,8 @@ function printEdgeStatus(s) {
   console.log(`  [${mark(s.hasAdb)}] ADB device connected${s.serial ? ` (${s.serial})` : ""}`);
   console.log(`  [${s.edgePkg ? "OK" : "MISSING"}] Edge installed${s.edgePkg ? ` (${s.edgePkg})` : ""}`);
   console.log(`  [${mark(s.patched)}] Edge privacy-patched (AD_ID stripped)`);
-  console.log(`  [${mark(s.extPushed && s.flagsLoadExt)}] CFC extension sideloaded + flag set`);
+  if (s.graphene) console.log("  [\u2014] CFC extension sideload (GrapheneOS ignores the flags file; install the CRX)");
+  else console.log(`  [${mark(s.extPushed && s.flagsLoadExt)}] CFC extension sideloaded + flag set`);
   console.log(`  [${s.clients === null ? "\u2014" : s.clients > 0 ? "OK" : "MISSING"}] Extension connected to bridge${s.clients !== null ? ` (${s.clients} client${s.clients === 1 ? "" : "s"})` : " (bridge not running)"}`);
   if (s.multiOnline) {
     console.log(`  note: multiple devices online \u2014 targeting ${s.serial}; set ADB_SERIAL to override`);
@@ -7347,12 +7536,10 @@ Build + install a privacy-patched ${edgePkg} now via build-from-device.sh? [Y/n]
 build-from-device.sh exited ${r.status}. See output above.`);
 }
 async function runEdgeSetup(sp, interactive) {
-  const s = await probeEdge(sp);
+  let s = await probeEdge(sp);
+  if (!s.hasAdb && await ensureAdb(sp, interactive)) s = await probeEdge(sp);
   printEdgeStatus(s);
-  if (!s.hasAdb) {
-    console.log("\nNo ADB device. Connect with: adb tcpip 5555 && adb connect <device-ip>");
-    return false;
-  }
+  if (!s.hasAdb) return false;
   const serial = s.serial;
   const edgePkg = s.edgePkg || await ensureEdgeInstalled(sp, serial, interactive);
   if (!edgePkg) return false;
@@ -7360,6 +7547,10 @@ async function runEdgeSetup(sp, interactive) {
   if (patched !== true) {
     if (patched === false) console.log("\nYour Edge still ships tracking permissions.");
     await offerPatchBuild(sp, serial, edgePkg, interactive);
+  }
+  if (isGrapheneOS(sp, serial)) {
+    if ((s.clients ?? 0) === 0) installCrxForGrapheneOS(sp, serial);
+    return (s.clients ?? 0) > 0;
   }
   const reProbe = await probeEdge(sp);
   if (!reProbe.extPushed || !reProbe.flagsLoadExt || reProbe.clients === 0) {
