@@ -1,6 +1,6 @@
 {
   "name": "termux-tools",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Pinned stable/next channel managers for Claude Code (ccx), Codex (cdx) and Antigravity (agx) on Termux, plus the Termux tooling scripts from tribixbite/termux-tools",
   "license": "MIT",
   "author": "willstone",
