@@ -88,6 +88,11 @@
   lock_screen_lock_after_timeout=1800000 (setting restored to default); it needs the user's PIN.
 
 ## Open
+- Bridge CDP attached to Chrome instead of Edge (2026-12-20, filament agent): with Chrome running,
+  `javascript_tool` failed "no target found". Chrome exposes `@chrome_devtools_remote_<pid>`; the
+  bridge's socket discovery must only accept the socket owned by Edge's pid.
+- Edge 162 was LMK-killed 3x (17:00-17:24) while the Amazon app was in front; no crash since the
+  16:02 stub fix (dropbox LifetimeAssert count unchanged at 7).
 - Manifest V2 phase-out (Edge 162 banner on the CFC extension and uBlock Origin): flags list now
   disables msEdgeExtensionMv2Warning/...DeprecationWarning/...Mv2Deprecate/...ManifestV2Disabled/
   ...ManifestV2Unsupported and enables msEdgeAllowLegacyMV2Extensions; pushed to the S25U only,
