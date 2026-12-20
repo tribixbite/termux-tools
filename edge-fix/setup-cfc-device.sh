@@ -12,7 +12,10 @@
 #           shell, so it works on a machine (or a Termux) without internet.
 #
 # Usage:
-#   bash setup-cfc-device.sh [--wipe] [serial]   install on one device
+#   bash setup-cfc-device.sh [--wipe] [--no-launch] [serial]
+#                                                install on one device;
+#                              --no-launch: don't bring Edge to the front (the
+#                              phone is in use); skips the extension check
 #   bash setup-cfc-device.sh --bundle OUT.zip    (repo only) write offline zip
 #   ADB="adb -P 5038" bash setup-cfc-device.sh 192.168.0.83:5555
 #   EDGE_APKS_DIR=<dir> ...   stage the split APKs from <dir> instead of
@@ -48,13 +51,15 @@ DEVICE_FLAGS="/data/local/tmp/chrome-command-line"
 read -r -a ADBCMD <<< "${ADB:-adb}"
 
 WIPE=0
+NO_LAUNCH=0
 BUNDLE_OUT=""
 SERIAL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --wipe) WIPE=1; shift ;;
+    --no-launch) NO_LAUNCH=1; shift ;;
     --bundle) BUNDLE_OUT="${2:?--bundle needs an output .zip path}"; shift 2 ;;
-    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option: $1" >&2; exit 1 ;;
     *) SERIAL="$1"; shift ;;
   esac
@@ -191,12 +196,17 @@ sh_ chmod 644 "$DEVICE_FLAGS"
 # 4. Flag reading for a non-debuggable build, then restart Edge.
 sh_ settings put global debug_app "$PKG" >/dev/null
 sh_ am force-stop "$PKG"
-sh_ am start -n "$PKG/com.microsoft.ruby.Main" >/dev/null
+[ $NO_LAUNCH -eq 1 ] || sh_ am start -n "$PKG/com.microsoft.ruby.Main" >/dev/null
 
 VERSION=$(sh_ dumpsys package "$PKG" | sed -n 's/.*versionName=//p' | head -1)
 # Android 13 lists app flags as flags=[...], Android 17 as pkgFlags=[...].
 DEBUGGABLE=$(sh_ dumpsys package "$PKG" | awk '/^ *(pkgF|f)lags=\[/ && /DEBUGGABLE/ {d = 1} END {print d ? "yes" : "no"}')
 echo "   Edge $VERSION, debuggable: $DEBUGGABLE"
+
+if [ $NO_LAUNCH -eq 1 ]; then
+  echo "== Done (not launched): the extension loads the next time Edge starts =="
+  exit 0
+fi
 
 # Check the extension over CDP: Edge's DevTools socket is chrome_devtools_remote
 # (chrome_devtools_remote_<pid> when Chrome holds that name); pick the socket
