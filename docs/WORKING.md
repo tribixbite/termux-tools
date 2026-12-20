@@ -61,9 +61,18 @@
   `EdgeDiscoverFeed` and `msEdgeMobileBingNotification` are absent from 160's lib and dex (no-ops).
 - Pending user decision: switch devices to the stock (Microsoft-signed) bundle for passkeys; changing
   signature uninstalls Edge (data loss) on each device.
-- Not done yet (busy 2026-12-20 07:15): Note10+ .111 and Pixel 8 Pro .210 (another session's kbbench /
-  Minecraft in front; no Edge installed; a fresh install also needs Edge's first-run screens tapped before
-  CFC loads). GrapheneOS (Pixel 8 Pro) never reads the flags file, so CFC can't load there.
+- Not done yet (busy 2026-12-20 07:15): Note10+ .111 (another session's kbbench in front; no Edge
+  installed; a fresh install also needs Edge's first-run screens tapped before CFC loads).
+- Pixel 8 Pro .210 (GrapheneOS, 2026-12-20 09:14): patched 162 installed, first-run done (optional
+  diagnostics off, notifications denied, Vanadium stays default). GrapheneOS never reads the flags file,
+  so CFC went in through Edge's Developer options > "Extension install by crx" (not exported; UI only):
+  pem-signed CRX 1.14.1 installed with the same id and its bg page runs (checked over CDP). No Termux
+  or bridge on that phone yet, and the flags (memory limits, telemetry DNS block) don't apply there.
+  Bundles now carry `cfc-ext.crx` and the steps (BUNDLE-README).
+- Extension 1.14.1 (GIF-frame release fix from 4b7c33e) not in the Edge Add-ons store: the publish
+  API answered 401 for the March API key in `.env`. Needs a new key from Partner Center > Publish API,
+  then `bun scripts/publish-edge.ts`. The store assigns its own extension id; the store listing URL
+  isn't recorded in the repo.
 - A non-debuggable Edge opens its DevTools socket only once an Edge window starts; started in the
   background (after install) the bridge reports "no working DevTools socket" until then.
 - Bridge session pruning on tab close not tested end to end (tabs can't be created while the phone
