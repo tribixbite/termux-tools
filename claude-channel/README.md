@@ -36,9 +36,14 @@ export PATH="$HOME/.local/bin:$PATH"   # managed launchers live here (ccx alias 
 Requirements on Termux: `node` (the managed launchers exec through it), and per tool:
 
 - `ccx`: [bun-on-termux](https://github.com/tribixbite/bun-on-termux) (`~/.bun/bin/bun-termux`)
-  and the glibc runtime (`pkg install glibc-runner`).
+  and the glibc runtime (apt: `pkg install glibc-repo && pkg install glibc-runner`;
+  pacman: `pacman -S glibc-runner`).
 - `cdx`: `bun` (isolated package installs) and ripgrep (`pkg install ripgrep`).
-- `agx`: `pkg install proot glibc-runner` (Antigravity is a glibc Go binary; see below).
+- `agx`: `proot` and the glibc runtime (`pkg install proot` plus glibc-runner as above;
+  Antigravity is a glibc Go binary; see below).
+- `ccx` and `cdx`: storage access (`termux-setup-storage`). Both patched binaries read their
+  DNS servers from `/sdcard/dns.conf`; without it `cdx update` stops and asks for it, and the
+  `claude` launcher prints the same hint.
 
 ## `ccx` — Claude Code
 

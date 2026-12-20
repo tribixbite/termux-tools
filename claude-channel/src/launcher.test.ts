@@ -45,3 +45,10 @@ test("write then read round-trips the binary path; next vs stable name", () => {
 test("readLauncherBinary returns null when absent", () => {
   expect(readLauncherBinary(ctx(), "next")).toBeNull();
 });
+
+test("launcher hints termux-setup-storage when the DNS file can't be written", () => {
+  const out = renderLauncher(ctx(), "/b/claude-binary");
+  // The redirect is grouped so its own EPERM is silenced, and a hint replaces it.
+  expect(out).toContain("{ printf ");
+  expect(out).toContain("} 2>/dev/null || echo \"ccx: cannot write /sdcard/dns.conf; run termux-setup-storage");
+});

@@ -67,7 +67,12 @@ export async function installCodex(ctx: CodexContext, version: string): Promise<
     const contents = readFileSync(bin); patchCodex(contents); writeFileSync(bin, contents);
     mkdirSync(path.join(prepared, "codex-path"), { recursive: true });
     copyFileSync(path.join(ctx.prefix, "bin/rg"), path.join(prepared, "codex-path/rg"));
-    if (!existsSync(ctx.resolver) || readFileSync(ctx.resolver).length === 0) writeFileSync(ctx.resolver, RESOLV_CONTENT);
+    // The patched binary resolves DNS only through this file. A fresh Termux has
+    // no storage permission, so /sdcard is unwritable: name the fix.
+    if (!existsSync(ctx.resolver) || readFileSync(ctx.resolver).length === 0) {
+      try { writeFileSync(ctx.resolver, RESOLV_CONTENT); }
+      catch (error) { throw new Error(`cannot write ${ctx.resolver} (${(error as NodeJS.ErrnoException).code ?? error}); run termux-setup-storage, then cdx update again`); }
+    }
     // Verification uses the exact final layout but still precedes any channel change.
     renameSync(prepared, release(ctx, version));
     try { verifyCodex(ctx, version); }

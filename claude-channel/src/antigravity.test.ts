@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-  AGX_DISABLE_AUTO_UPDATE, agxBinary, agxCronLine, fetchAgxManifest, importLegacyAgx, installedAgx, launchArgv, launchEnv,
+  AGX_DISABLE_AUTO_UPDATE, agxBinary, assertAgxRuntime, agxCronLine, fetchAgxManifest, importLegacyAgx, installedAgx, launchArgv, launchEnv,
   pruneAgx, readAgxState, resolveAgx, switchAgx, updateAgx, type AgxContext,
 } from "./antigravity";
 import { parseAgxArgs, setupAgx } from "./antigravity-cli";
@@ -209,4 +209,15 @@ test("argument parsing accepts import and rejects foreign, duplicate or valueles
   for (const args of [["import", "--pin", "1.2.3"], ["prune", "--keep", "x"], ["update", "--pin"], ["status", "--json", "--json"], ["frobnicate"]]) {
     expect(() => parseAgxArgs(args)).toThrow();
   }
+});
+
+test("a missing proot or glibc loader fails with the install command, before any download", () => {
+  const ctx = fixture();
+  const prooted = { ...ctx, proot: path.join(path.dirname(ctx.loader), "proot") };
+  expect(() => assertAgxRuntime(prooted)).toThrow("missing proot and glibc-runner: pkg install glibc-repo && pkg install proot glibc-runner");
+  writeFileSync(ctx.loader, "");
+  expect(() => assertAgxRuntime(prooted)).toThrow("missing proot: pkg install proot (pacman: pacman -S proot)");
+  writeFileSync(prooted.proot, "");
+  expect(() => assertAgxRuntime(prooted)).not.toThrow();
+  expect(() => assertAgxRuntime(ctx)).not.toThrow(); // direct exec needs neither
 });

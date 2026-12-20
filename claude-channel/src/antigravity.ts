@@ -127,8 +127,19 @@ export async function resolveAgx(ctx: AgxContext, pin?: string): Promise<string>
   return manifest.version;
 }
 
+/** Fail with the install command, not a bare ENOENT, when proot or the glibc loader is missing. */
+export function assertAgxRuntime(ctx: AgxContext): void {
+  if (!ctx.proot) return; // direct exec (tests, native glibc hosts) needs neither
+  const missing = [existsSync(ctx.proot) ? null : "proot", existsSync(ctx.loader) ? null : "glibc-runner"].filter(Boolean);
+  if (missing.length) {
+    const apt = missing.includes("glibc-runner") ? `pkg install glibc-repo && pkg install ${missing.join(" ")}` : `pkg install ${missing.join(" ")}`;
+    throw new Error(`missing ${missing.join(" and ")}: ${apt} (pacman: pacman -S ${missing.join(" ")})`);
+  }
+}
+
 /** The binary must report exactly the version its directory claims before any channel points at it. */
 export function verifyAgx(ctx: AgxContext, version: string): void {
+  assertAgxRuntime(ctx);
   const binary = agxBinary(ctx, version);
   if (!existsSync(binary)) throw new Error(`Release ${version} is missing its binary at ${binary}`);
   const [command, ...args] = launchArgv(ctx, binary, ["--version"]);
@@ -138,6 +149,7 @@ export function verifyAgx(ctx: AgxContext, version: string): void {
 
 /** Download, checksum, unpack and verify a release into an immutable directory; never touches existing releases. */
 export async function installAgx(ctx: AgxContext, version: string): Promise<void> {
+  assertAgxRuntime(ctx); // before the download, not after it
   validateVersion(version);
   if (existsSync(releaseDir(ctx, version))) { verifyAgx(ctx, version); return; }
   const entry = readAgxState(ctx).catalog[version];
