@@ -40,7 +40,36 @@
   ABBA: stock 849/916, patched 890/867 MB (no difference). Tablet restored (Edge uninstalled,
   files and debug_app removed).
 
+- Fresh-install test (2026-12-20), Pixel 8 Pro .210 (GrapheneOS, Android 17): Termux 0.118.3 +
+  Termux:API 0.54.1 + Termux:Boot 0.8.1 (GitHub builds, apt bootstrap), sshd on 8022 with
+  ~/.ssh/id_ed25519.pub authorized (`ssh -p 8022 192.168.0.210`). Installed from published sources:
+  bun-on-termux (GitHub), npm termux-tools 1.2.0 (ccx -> Claude Code 2.1.353, cdx -> Codex 0.179.0,
+  agx -> agy 1.6.1, promoted), claude-chrome-android 1.7.1, operadic 0.5.1, OpenCode 2.6.6, Amp,
+  omp 19.8.6, fx 0.0.21, Pi 1.10.0, OpenClaw 2026.12.16 (glibc Node 24.22.3), Gemini CLI 0.74.1,
+  Hermes 0.23.6 canary. operad boots and supervises the bridge as a service; extension (CRX) +
+  bridge tools tested over /tool. Copied ~/.claude (CLAUDE.md, settings.json, lessons, skills,
+  agents, hooks, plugins), ~/.agents, ~/.codex/AGENTS.md (+ model prefs), ~/.gemini/GEMINI.md;
+  termux-tools cloned from GitHub for the symlinked skills and hooks. Not copied: credentials,
+  ~/.claude.json, project memories/transcripts.
+  Fixes found by it: bun-on-termux `583faa4` (setup.sh on apt; shim path without BUN_INSTALL),
+  `9039e3a` (PATH line twice); termux-tools `f941d7f` (cdx/ccx storage hint, agx proot check),
+  `da5c3db` (pip-tool-install w/o python3.12; launcher BUN_INSTALL), `e3bb36e` (omp launcher),
+  `cddacc6` (bridge: no-adb crash, native-host respawn loop), `5d06310` (--setup MCP registration);
+  operad `1a462d08` (doctor bridge path, boot-hook path), `4dba2dc9` (status columns).
+
 ## Open
+- Unreleased: termux-tools (claude-channel fixes, scripts), claude-chrome-android (bridge fixes),
+  operadic and bun-on-termux fixes are committed only; the Pixel 8 Pro runs local builds of
+  termux-tools, operadic and the bridge cli.js. Needs version bumps + publish (with permission).
+  `bridge/dist/{cli.js,claude-code-bridge.crx}` are rebuilt and left modified in the tree.
+- npx-launched MCP servers (context7 plugin) fail under Claude Code on Termux: bun-termux strips
+  LD_PRELOAD, so npm's `sh -c context7-mcp` can't resolve the cached bin's `#!/usr/bin/env node`
+  ("sh: 1: context7-mcp: not found"). Fix idea: bun-termux keeps LD_PRELOAD in a side variable and
+  the shim restores it only for bionic exec targets (PT_INTERP /system/bin/linker64); Bun's spawn
+  bypasses the shim's execve hook, so needs research first. Affects the S25U too.
+- `npm i -g` on npm 12 skips install scripts (operadic postinstall skipped; harmless for global use).
+- Ghostty (install-ghostty-termux) not tried on the Pixel 8 Pro (hours-long GTK build).
+- Edge Add-ons API key in .env expired (401); store listing URL unknown.
 - No model turn tested in OpenCode or OpenClaw; Pi untested on glibc Node beyond `--version`.
 - Pi fails on Bun 1.3.10 (undici `markAsUncloneable`).
 - bun-on-termux `wrappers/bun-minimal` (repo file, not installed by setup.sh) still runs Bun via grun.
