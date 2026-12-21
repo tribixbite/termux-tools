@@ -1,6 +1,6 @@
 ---
 name: termux-pdf
-description: Use when extracting, splitting, merging or otherwise manipulating PDF pages and layers on Termux ARM64 (qpdf, mupdf-tools, poppler): sewing patterns, CAD and architectural drawings, layered PDFs.
+description: "Use when extracting, splitting, merging or otherwise manipulating PDF pages and layers on Termux ARM64 (qpdf, mupdf-tools, poppler): sewing patterns, CAD and architectural drawings, layered PDFs."
 ---
 
 # Termux PDF Manipulation Skill

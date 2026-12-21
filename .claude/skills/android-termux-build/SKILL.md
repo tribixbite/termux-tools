@@ -5,21 +5,27 @@ description: Use when building an Android app (Gradle, React Native, Kotlin) nat
 
 # Android Development on Termux ARM64
 
-## Critical Build Rule
-**NEVER** run `cd android && ./gradlew assembleDebug` directly — it will fail with AAPT2 errors on ARM64.
-**ALWAYS** use the build script: `./build-and-install.sh` or `./build-and-install.sh clean`
+## AAPT2 Configuration
+The Maven-provided aapt2 is an x86_64 binary that cannot run on ARM64 Termux.
+A qemu-wrapped aapt2 must be configured via **`~/.gradle/gradle.properties`** (user-global, not committed to any repo):
 
-## Build Script (`build-and-install.sh`)
-The build script handles the full pipeline:
-1. Web build (if Capacitor hybrid app)
-2. Capacitor sync
-3. Gradle build using custom ARM64 AAPT2 at `tools/aapt2-arm64/aapt2`
-4. Multi-tier APK installation (termux-open → ADB wireless → manual copy)
+```properties
+# Machine-specific: qemu-wrapped aapt2 for ARM64 Termux builds
+android.aapt2FromMavenOverride=/data/data/com.termux/files/home/git/Embeddy/tools/aapt2/aapt2
+```
+
+**NEVER** put `android.aapt2FromMavenOverride` in a project's `gradle.properties` — it will break CI runners (ubuntu-latest, etc.) that don't have the Termux-specific path. The `~/.gradle/gradle.properties` approach applies to all Android Gradle projects on this device without polluting any repo.
+
+## Building
+With aapt2 configured globally, `./gradlew assembleDebug` and `./gradlew assembleRelease` work directly:
 
 ```bash
-./build-and-install.sh            # Standard build + install
-./build-and-install.sh clean      # Clean build (slower, fixes stale cache issues)
+./gradlew assembleDebug             # Debug build
+./gradlew assembleRelease           # Release build (all ABI splits)
+./gradlew testDebugUnitTest         # Run unit tests
 ```
+
+If a `build-and-install.sh` script exists, it may handle additional steps (web build, Capacitor sync, multi-tier install).
 
 ## ADB Wireless Workflow
 ADB auto-reconnects every 5 minutes via cron. Manual reconnect:
@@ -36,22 +42,17 @@ pwrup                             # Scan and connect all ADB ports (bash alias)
 - Screenshot capture: `adb shell screencap -p /sdcard/screenshot.png`
 
 ## APK Installation
-Priority order (build script handles this):
-1. `termux-open app/build/outputs/apk/debug/app-debug.apk` (opens Android installer)
-2. `adb install -r app/build/outputs/apk/debug/app-debug.apk` (wireless ADB)
+Priority order:
+1. `adb install -r app/build/outputs/apk/debug/app-debug.apk` (wireless ADB)
+2. `termux-open app/build/outputs/apk/debug/app-debug.apk` (opens Android installer)
 3. Manual copy to Downloads, install from file manager
-
-## Testing
-```bash
-./test-adb.sh                     # Requires TestActivity in built APK
-```
 
 ## Capacitor Hybrid Apps
 For web apps wrapped with Capacitor:
 ```bash
 bun run build                     # Build web assets
 npx cap sync android              # Sync to android/ directory
-./build-and-install.sh            # Build APK with custom AAPT2
+./gradlew assembleDebug           # Build APK
 ```
 
 ## APK Signing
@@ -62,6 +63,12 @@ $RELEASE_KEYSTORE_PASSWORD        # Keystore password
 $RELEASE_KEY_ALIAS                # Key alias
 $RELEASE_KEY_PASSWORD             # Key password
 ```
+
+## CI Compatibility
+When setting up a new Android project with GitHub Actions CI:
+- Keep `gradle.properties` free of machine-specific paths
+- Machine-specific overrides (aapt2, sdk.dir, ndk.dir) go in `local.properties` (gitignored) or `~/.gradle/gradle.properties` (user-global)
+- CI runners provide their own JDK, Android SDK, and aapt2 via Maven
 
 ## Project Documentation
 For Android projects, maintain specs in `docs/specs/` with a `docs/specs/README.md` table of contents. Update specs when architecture or features change.

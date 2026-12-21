@@ -1,6 +1,6 @@
 ---
 name: cfc-edge-bridge
-description: Use when installing, building, releasing or debugging the CFC bridge itself in termux-tools: claude-chrome-bridge.ts, the claude-chrome-android npm package, the edge-claude-ext MV2 extension and its sideloading, the MCP relay, CDP/background-tab handling.
+description: "Use when installing, building, releasing or debugging the CFC bridge itself in termux-tools: claude-chrome-bridge.ts, the claude-chrome-android npm package, the edge-claude-ext MV2 extension and its sideloading, the MCP relay, CDP/background-tab handling."
 ---
 
 # Claude in Chrome (CFC) — Edge Android Bridge

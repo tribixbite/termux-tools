@@ -51,13 +51,36 @@ pacman -Rns <name>                         # Remove with deps and config
 ```
 
 ## Repositories (7 total)
-- **main** — core Termux packages
-- **x11** — X11/GUI packages (Termux:X11)
+- **main** — core Termux packages (bionic/Android libc)
+- **x11** — X11/GUI packages (Termux:X11, bionic)
 - **root** — root-required packages
-- **tur** — Termux User Repository (community)
+- **tur** — Termux User Repository (community, bionic)
 - **tur-continuous** — TUR rolling builds
 - **tur-multilib** — TUR multilib packages
-- **gpkg** — glibc packages (for glibc-dependent binaries)
+- **gpkg** — glibc packages (separate rootfs at `$PREFIX/glibc`)
+
+## Bionic vs. glibc — decide BEFORE starting a C/C++ build
+
+Two parallel Termux runtimes live on this device:
+
+- **Bionic** (Android libc, default) — everything in `main`/`x11`/`tur`. Runs via the normal Termux shell.
+- **glibc** (`gpkg` repo, rootfs at `$PREFIX/glibc`) — runs via `grun` (glibc-runner) or the `bun-on-termux` C wrapper. Use only when you must execute a pre-built glibc binary.
+
+### What the `x11` repo (bionic) already ships for GUI builds
+
+Available today, no qemu, no sysroot, no glibc: `gtk3`, `wxwidgets` (3.3.x), `webkit2gtk-4.1`, `glew`, `glfw`, `mesa` + dev, `libepoxy`, `libcairo`, `pango`, `harfbuzz`, `fontconfig`, `freetype`, full X11, `gstreamer` family, `libsecret`, `libdbus`. This is exactly what `sabamdarif/termux-desktop` installs and what OrcaSlicer/BambuStudio forks build against under that setup.
+
+### What `gpkg` (glibc) is MISSING (verified April 2026)
+
+**No** `wxwidgets-glibc`, `gtk3-glibc`, `webkit2gtk-glibc`, `glew-glibc`, `glfw-glibc`, `gstreamer-glibc`, `gdk-pixbuf-glibc`. GUI-toolkit-based builds cannot link under pure glibc without compiling the toolkits from source (hours).
+
+### Rule of thumb
+
+1. **Building a GUI-ish C++ app from source** (PrusaSlicer / OrcaSlicer / BambuStudio / Blender / wx-based / GTK-based) → build as **bionic** with the `x11` repo.
+2. **Running a pre-built glibc-only binary** (bun, rustup-fetched tools, proprietary Linux binaries) → **glibc** via `grun`. See `bun-on-termux` notes for wrapper/shim patterns.
+3. **Running a pre-built x86_64-only binary** → see `running-x86-binaries-on-termux.md` for qemu + amd64-sysroot.
+
+**Do NOT mix** — a bionic shared lib cannot be loaded into a glibc process (different `struct FILE`, different TLS layout). Pick one target per build.
 
 ## Python Packages
 

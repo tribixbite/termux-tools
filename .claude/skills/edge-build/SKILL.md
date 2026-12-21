@@ -1,6 +1,6 @@
 ---
 name: edge-build
-description: Use when rebuilding or installing the Edge Canary privacy build (termux-tools edge-fix/build.sh): a new Edge version, manifest/DEX/native-library patches, signing, installing the split bundle, or Edge crashing because of a patch.
+description: "Use when rebuilding or installing the Edge Canary privacy build (termux-tools edge-fix/build.sh): a new Edge version, manifest/DEX/native-library patches, signing, installing the split bundle, or Edge crashing because of a patch."
 ---
 
 # Edge Canary Privacy Build — APK Patch Pipeline
