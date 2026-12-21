@@ -372,3 +372,17 @@ injection fails and only the restricted DOM-property fallback works (`document.t
 - `read_page` with `filter: "interactive"` is the way to recover `href`s (profile URLs,
   and the `/mwlite/messaging/compose/?recipient=<URN>` + `/mwlite/connections/shared?vieweeId=<id>`
   links that expose a member's URN / numeric id).
+
+## DevTools socket ownership and stuck starts (2026-12-20)
+
+- Chrome and Edge can both serve `chrome_devtools_remote` (plain or `_<pid>`). `CdpManager.connect()`
+  accepts an endpoint only if `/json/version` reports `Android-Package: com.microsoft.emmx.canary`
+  (`fetchEdgeVersion`); before that, the bridge attached to Chrome whenever the user had it open and
+  `javascript_tool` failed with "no target found".
+- `restoreExtension()`: Edge running but no extension after `EXTENSION_RECONNECT_WAIT_MS` is treated
+  like Edge not running: if the phone is awake, unlocked and not in a call, Edge is started through
+  its launcher intent (`startViaLauncher`, never `monkey`, which changes the rotation lock) and the
+  previous app is resumed.
+- One PID-check timer: `startReconnectTimer()` is a no-op while `pidCheckTimer` runs (previously
+  every reconnect attempt ran twice).
+- Live log: `$PREFIX/tmp/bridge.log`.
