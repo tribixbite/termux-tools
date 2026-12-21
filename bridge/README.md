@@ -199,7 +199,7 @@ and the last reason).
 
 ## Changelog
 
-### Unreleased
+### 1.8.2
 
 - The bridge no longer attaches its DevTools connection to Chrome. Chrome also serves the `chrome_devtools_remote` socket while it is open, and the bridge took whichever answered, so `javascript_tool` failed with "no target found" for Edge's tabs. It now accepts only Edge's endpoint
 - When Edge is running but the extension never connects (Edge restarted with the screen off, or Android started it in the background), the next tool call brings Edge forward for about 2 s and returns to the previous app, as it already did when Edge was not running. Same rules: never with the screen off, the phone locked or a call active
