@@ -1,3 +1,8 @@
+---
+name: edge-build
+description: Use when rebuilding or installing the Edge Canary privacy build (termux-tools edge-fix/build.sh): a new Edge version, manifest/DEX/native-library patches, signing, installing the split bundle, or Edge crashing because of a patch.
+---
+
 # Edge Canary Privacy Build — APK Patch Pipeline
 
 Rebuild Edge Canary with telemetry, trackers, and enterprise bloat stripped. Takes a stock `.apks` bundle (exported via AppManager), decompiles targeted components, patches manifest + DEX + native libs, reassembles, signs, and installs via ADB split-install.
@@ -242,3 +247,21 @@ Add `type|fully.qualified.ClassName` to `config/strip-components.list`. Types: `
 
 ### To strip a new native library
 Add `lib/arm64-v8a/libXXX.so` to `config/strip-libs.list`. Only strip libs whose ALL Java callers have been stubbed or NOP'd — otherwise you'll get `UnsatisfiedLinkError` at runtime.
+
+## Edge 162 notes (2026-12-20)
+
+- **Crash triage:** `adb -s <serial> shell dumpsys dropbox --print data_app_crash` keeps Java crash
+  stacks after logcat rotates; `dumpsys activity exit-info com.microsoft.emmx.canary` gives the exit
+  reason per process (4 = crash, 3 = low memory). A crash that starts right after a rebuild is our
+  patch until proven otherwise: 162's LifetimeAssert crash came from a stub dropping a JNI callback
+  (see the smali-dex-patching skill). It hit only the signed-in S25U (Bing push token request).
+- **Manifest V2 phase-out:** 162 shows "no longer meets Microsoft Edge standards" on MV2 extensions
+  (the CFC extension, uBlock Origin). `config/command-line-flags.list` disables
+  `msEdgeExtensionMv2Warning`, `msEdgeExtensionManifestV2DeprecationWarning`,
+  `msEdgeExtensionMv2Deprecate`, `msEdgeExtensionManifestV2Disabled`,
+  `msEdgeExtensionManifestV2Unsupported` and enables `msEdgeAllowLegacyMV2Extensions`. On each
+  Edge bump, re-list the names: unzip `lib/arm64-v8a/libchrome.so` from base.apk and
+  `rg -a -o '[A-Za-z]*(ManifestV2|MV2|Mv2)[A-Za-z]*'`. GrapheneOS ignores the flags file.
+- **Extension after an install with the screen off:** Edge's browser doesn't start DevTools or
+  extensions until its activity is shown once, so the CFC extension stays disconnected until the
+  phone is unlocked and Edge is opened (or the bridge brings it forward on the next tool call).

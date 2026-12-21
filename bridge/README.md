@@ -199,6 +199,13 @@ and the last reason).
 
 ## Changelog
 
+### Unreleased
+
+- The bridge no longer attaches its DevTools connection to Chrome. Chrome also serves the `chrome_devtools_remote` socket while it is open, and the bridge took whichever answered, so `javascript_tool` failed with "no target found" for Edge's tabs. It now accepts only Edge's endpoint
+- When Edge is running but the extension never connects (Edge restarted with the screen off, or Android started it in the background), the next tool call brings Edge forward for about 2 s and returns to the previous app, as it already did when Edge was not running. Same rules: never with the screen off, the phone locked or a call active
+- Relaunching Edge no longer uses `monkey`, which changes the rotation lock
+- Reconnect attempts no longer run twice every 30 s
+
 ### 1.8.1
 
 - Tools keep working with the screen off on a non-debuggable Edge. Android's freezer froze Edge's main process there (the extension's connection and the DevTools socket live in it), so after a few minutes with the screen off every tool timed out until Edge was opened again. The freezer sweep before each tool now exempts every Edge process, not only the tab renderers. Screenshots still need the screen on

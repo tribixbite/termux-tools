@@ -1,3 +1,8 @@
+---
+name: edge-merge-apk
+description: Use when tempted to merge Edge Canary's split APKs into one APK: explains why the merged APK breaks the dark theme and drops classes, and how to do it only if unavoidable.
+---
+
 # Edge Canary — Merge Split APKs into Single APK
 
 > ⚠️ **AVOID the merged APK — it breaks Edge's dark theme (confirmed Edge 154, 2026-09-04).**

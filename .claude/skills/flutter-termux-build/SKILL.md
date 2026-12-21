@@ -1,3 +1,8 @@
+---
+name: flutter-termux-build
+description: Use when building Flutter Android apps natively on Termux aarch64 without an x86 host.
+---
+
 # Flutter on Termux ARM64
 
 Build Flutter Android apps natively on Termux (aarch64) without an x86 host.

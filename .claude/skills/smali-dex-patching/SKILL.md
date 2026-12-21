@@ -1,3 +1,8 @@
+---
+name: smali-dex-patching
+description: Use when changing an Android APK's code by disassembling DEX to smali, stubbing or patching methods, and reassembling with standalone baksmali/smali 3.0.9, including DEX inside split APKs.
+---
+
 # Smali/DEX Patching -- Android APK Code Modification
 
 Modify Dalvik bytecode in Android APKs by disassembling DEX files to smali, patching the text-based smali, and reassembling. Used in the edge-fix pipeline to strip telemetry, stub methods, neutralize native library loads, and redirect URLs.
@@ -294,3 +299,23 @@ Stubbed methods use `.locals 0` (void) or `.locals 1` (return value) or `.locals
 | `edge-fix/config/neutralize-libs.list` | loadLibrary calls to NOP |
 | `edge-fix/config/replace-urls.list` | Telemetry URLs to redirect |
 | `edge-fix/config/strip-classes.list` | Package trees to delete |
+
+## Stubbing methods that receive a JNI callback (Edge 162, 2026-12-20)
+
+A `@CalledByNative` method that is handed an `org.chromium.base.JniOnceCallback` (or
+`JniRepeatingCallback`, `JniOnceRunnable`, `JniOnceCallback2`) must run or destroy it. A bare
+`return-void` stub leaks the native callback, and builds with LifetimeAssert compiled in (Edge 162)
+crash in the background with `LifetimeAssertException: JniCallbackImpl was GC'ed without cleanup`.
+`edge-fix/scripts/stub-method.py` now emits, per callback parameter:
+
+```smali
+if-eqz p0, :stub_jni_cb_skip_0
+instance-of v0, p0, Lorg/chromium/base/JniCallbackImpl;
+if-eqz v0, :stub_jni_cb_skip_0
+check-cast p0, Lorg/chromium/base/JniCallbackImpl;
+invoke-virtual {p0}, Lorg/chromium/base/JniCallbackImpl;->destroy()V
+:stub_jni_cb_skip_0
+```
+
+Find stubs that drop one: methods with `(…Lorg/chromium/base/Jni(Once|Repeating)…` parameters and a
+`.locals 0` body under `edge-fix/work/dex-patch` (`rg -uuu`, the dir is gitignored).

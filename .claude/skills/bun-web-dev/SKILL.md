@@ -1,3 +1,8 @@
+---
+name: bun-web-dev
+description: Use when creating or working on a Bun + TypeScript web project on Termux ARM64: project setup, dev servers, bundling, testing and Termux-specific Bun gotchas.
+---
+
 # Bun + TypeScript Web Development on Termux
 
 ## Overview

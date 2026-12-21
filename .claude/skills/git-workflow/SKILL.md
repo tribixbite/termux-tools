@@ -1,3 +1,8 @@
+---
+name: git-workflow
+description: Use when writing commit messages, branches or pull requests, to follow the user's conventional-commit and git conventions.
+---
+
 # Git Workflow Conventions
 
 ## Commit Messages

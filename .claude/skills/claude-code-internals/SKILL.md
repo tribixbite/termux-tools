@@ -1,3 +1,8 @@
+---
+name: claude-code-internals
+description: Use when looking up Claude Code environment variables, settings, feature flags (CFC, native file search) or other internals as configured on this device.
+---
+
 # Claude Code Internals Quick Reference
 
 ## Key Environment Variables

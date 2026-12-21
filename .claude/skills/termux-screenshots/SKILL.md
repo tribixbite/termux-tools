@@ -1,3 +1,8 @@
+---
+name: termux-screenshots
+description: Use when reading, sending or processing screenshots or other images on Termux, to keep them under the API limits (every dimension below 2000 px, under 4 MB).
+---
+
 # Screenshot Handling for Termux / Anthropic API
 
 ## Critical Rule

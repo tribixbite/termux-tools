@@ -1,3 +1,8 @@
+---
+name: termux-intents-ipc
+description: Use when opening Termux tabs, running commands in Termux sessions, or sending Android intents from the Termux command line (termux-am, am, RUN_COMMAND).
+---
+
 # Termux Intents & IPC — Creating Tabs, Running Commands
 
 ## Three Ways to Send Intents from Termux CLI

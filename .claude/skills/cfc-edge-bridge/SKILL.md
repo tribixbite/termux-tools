@@ -1,3 +1,8 @@
+---
+name: cfc-edge-bridge
+description: Use when installing, building, releasing or debugging the CFC bridge itself in termux-tools: claude-chrome-bridge.ts, the claude-chrome-android npm package, the edge-claude-ext MV2 extension and its sideloading, the MCP relay, CDP/background-tab handling.
+---
+
 # Claude in Chrome (CFC) — Edge Android Bridge
 
 Browser automation on Android Edge Canary via the CFC MCP tools (`mcp__cfc-bridge__*`). Covers the WebSocket bridge, MV2 extension, sideloading, MCP relay, and platform limitations.

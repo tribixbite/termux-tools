@@ -1,3 +1,8 @@
+---
+name: adb-process-protection
+description: Use when Termux or Edge Canary get killed in the background on Android (phantom process killer, Doze, standby buckets, OOM scores, wake locks), or when applying or checking the boot-time protection stack.
+---
+
 # ADB Process Protection -- Android OOM Survival
 
 Keep Termux and Edge Canary alive on Android by disabling the phantom process killer, exempting from Doze, pinning standby buckets, adjusting OOM scores, and managing wake locks. These protections are applied on boot by operad's `applyPhantomFix()` and can be verified/applied manually via ADB.

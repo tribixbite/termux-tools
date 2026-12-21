@@ -1,3 +1,8 @@
+---
+name: termux-project-scaffold
+description: Use when scaffolding a new TypeScript/Bun web app or project on Termux.
+---
+
 # New Project Scaffolding (TS/Bun Web Apps)
 
 ## Quick Start

@@ -13,7 +13,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BRIDGE_TS="$SCRIPT_DIR/claude-chrome-bridge.ts"
-BRIDGE_LOG="/data/data/com.termux/files/usr/tmp/claude-chrome-bridge.log"
+# Same file as the operad-supervised bridge and the termux-url-opener (bridge/src/cli.ts)
+BRIDGE_LOG="${PREFIX:-/data/data/com.termux/files/usr}/tmp/bridge.log"
 BRIDGE_PID_FILE="/data/data/com.termux/files/usr/tmp/claude-chrome-bridge.pid"
 BRIDGE_PORT="${BRIDGE_PORT:-18963}"
 BRIDGE_HEALTH_URL="http://127.0.0.1:${BRIDGE_PORT}/health"

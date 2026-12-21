@@ -1,3 +1,8 @@
+---
+name: termux-package-management
+description: Use when installing, upgrading or diagnosing packages on this Termux (pacman is the source of truth, apt/dpkg is a stale shadow), or when pkg, apt and pacman disagree.
+---
+
 # Package Management on Termux (pacman-based)
 
 ## Important: This is pacman-based Termux

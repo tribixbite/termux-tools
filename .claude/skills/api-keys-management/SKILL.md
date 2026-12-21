@@ -1,3 +1,8 @@
+---
+name: api-keys-management
+description: Use when storing, loading, rotating or auditing API keys and secrets on this Termux device (~/.secrets), in CI secrets, or keeping them out of git and logs.
+---
+
 # API Key & Secret Management
 
 ## Storage

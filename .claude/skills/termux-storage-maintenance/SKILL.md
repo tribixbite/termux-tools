@@ -1,3 +1,8 @@
+---
+name: termux-storage-maintenance
+description: Use when Termux storage is low or when auditing disk usage, caches and large repositories on the device.
+---
+
 # Termux Storage & Maintenance
 
 ## Check Disk Usage

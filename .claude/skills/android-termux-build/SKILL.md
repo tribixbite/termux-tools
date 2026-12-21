@@ -1,3 +1,8 @@
+---
+name: android-termux-build
+description: Use when building an Android app (Gradle, React Native, Kotlin) natively on Termux ARM64, especially on AAPT2 errors from Maven's x86_64 aapt2 or when wiring up a build-and-install script.
+---
+
 # Android Development on Termux ARM64
 
 ## Critical Build Rule

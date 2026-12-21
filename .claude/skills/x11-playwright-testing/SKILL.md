@@ -1,3 +1,8 @@
+---
+name: x11-playwright-testing
+description: Use when testing web apps with Playwright through Termux X11 and Chromium on Android: browser automation, screenshots, UI tests and the Playwright MCP server.
+---
+
 # X11 Playwright Testing Skill
 
 Use this skill for testing web applications using Playwright via Termux X11 on Android. Covers browser automation, screenshots, UI testing, and MCP server integration.

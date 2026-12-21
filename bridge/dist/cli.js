@@ -5042,7 +5042,7 @@ function shutdown() {
   log("info", "Bridge stopped");
   process.exit(0);
 }
-var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, RELAUNCH_EDGE, EXTENSION_RECONNECT_WAIT_MS, EDGE_RELAUNCH_WAIT_MS, EDGE_PROCESS_START_WAIT_MS, EDGE_ACTIVITY_SETTLE_MS, EDGE_RELAUNCH_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, nativeHostMissingLogged, nativeHostFailures, server, TEST_PAGE_HTML;
+var import_path, import_node_zlib, SCRIPT_DIR, MANIFEST_PATH, BRIDGE_VERSION, WS_PORT, WS_HOST, BRIDGE_TOKEN, MAX_MESSAGE_SIZE, RECONNECT_DELAY_MS, HEARTBEAT_INTERVAL_MS, TERMUX_PREFIX, TERMUX_BIN, ADB_PATH, _adbSerial, _adbSerialTs, ADB_SERIAL_TTL_MS, NATIVE_HOST_WRAPPER, BUN_GLOBAL_CLI, NPM_GLOBAL_CLI, CLI_PATH, RUNTIME_PATH, LOG_LEVEL, LOG_PRIORITY, NativeMessageDecoder, CDP_PORT, CDP_PID_CHECK_INTERVAL_MS, CDP_MAX_BACKOFF_ATTEMPTS, CDP_TARGET_CACHE_TTL_MS, CDP_TIMEOUT_MS, EDGE_RENDERER_PREFIX, EDGE_PACKAGE, RENDERER_THAW_INTERVAL_MS, RENDERER_THAW_TIMEOUT_MS, PAGE_PROBE_TIMEOUT_MS, WAKE_FROZEN_TABS, WAKE_MIN_INTERVAL_MS, RELAUNCH_EDGE, EXTENSION_RECONNECT_WAIT_MS, EDGE_RELAUNCH_WAIT_MS, EDGE_PROCESS_START_WAIT_MS, EDGE_ACTIVITY_SETTLE_MS, EDGE_RELAUNCH_MIN_INTERVAL_MS, MESSAGE_CHANNEL_PROBE, EXTENSION_PAGE_TOOLS, CdpManager, cdpManager, crc32Table, toolRequestCounter, pendingToolMap, busyTabs, HTTP_TOOL_TIMEOUT_MS, lastToolName, lastToolTime, nativeHost, nativeHostKillTimer, stdoutDecoder, wsClients, TAB_URL_REFRESH_TIMEOUT_MS, nativeHostMissingLogged, nativeHostFailures, server, TEST_PAGE_HTML;
 var init_claude_chrome_bridge = __esm({
   "../claude-chrome-bridge.ts"() {
     init_import_meta_shim();
@@ -5138,6 +5138,7 @@ var init_claude_chrome_bridge = __esm({
     CDP_TARGET_CACHE_TTL_MS = 1e4;
     CDP_TIMEOUT_MS = 15e3;
     EDGE_RENDERER_PREFIX = "com.microsoft.emmx.canary";
+    EDGE_PACKAGE = "com.microsoft.emmx.canary";
     RENDERER_THAW_INTERVAL_MS = 1e4;
     RENDERER_THAW_TIMEOUT_MS = 5e3;
     PAGE_PROBE_TIMEOUT_MS = 1500;
@@ -5206,11 +5207,10 @@ var init_claude_chrome_bridge = __esm({
           ];
           let versionData = null;
           if (existingForward) {
-            try {
-              const resp = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(3e3) });
-              versionData = await resp.json();
+            versionData = await this.fetchEdgeVersion();
+            if (versionData) {
               log("debug", `CDP: reusing existing ADB forward on port ${CDP_PORT}`);
-            } catch {
+            } else {
               runSync(adb("forward", "--remove", `tcp:${CDP_PORT}`));
             }
           }
@@ -5220,14 +5220,12 @@ var init_claude_chrome_bridge = __esm({
                 adb("forward", `tcp:${CDP_PORT}`, `localabstract:${socketName}`)
               );
               if (fwdResult.exitCode !== 0) continue;
-              try {
-                const resp = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(3e3) });
-                versionData = await resp.json();
+              versionData = await this.fetchEdgeVersion(socketName);
+              if (versionData) {
                 log("info", `CDP: Edge version \u2014 ${versionData["Browser"] ?? "unknown"}, pkg: ${versionData["Android-Package"] ?? "unknown"} (socket: ${socketName})`);
                 break;
-              } catch {
-                runSync(adb("forward", "--remove", `tcp:${CDP_PORT}`));
               }
+              runSync(adb("forward", "--remove", `tcp:${CDP_PORT}`));
             }
           }
           if (!versionData) {
@@ -5250,6 +5248,27 @@ var init_claude_chrome_bridge = __esm({
           log("warn", `CDP: connect failed \u2014 ${err.message}`);
           this.state = "disconnected";
           return false;
+        }
+      }
+      /**
+       * GET /json/version through the CDP forward; null unless it answers and the
+       * browser behind it is Edge. Chrome also listens on the plain
+       * `chrome_devtools_remote` socket when it runs with USB debugging on, and
+       * without this check the bridge attached to Chrome (2026-12-20: every
+       * javascript_tool call failed with "no target found" for Edge's tabs).
+       */
+      async fetchEdgeVersion(socketName) {
+        try {
+          const resp = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(3e3) });
+          const data = await resp.json();
+          const pkg = data["Android-Package"];
+          if (pkg && pkg !== EDGE_PACKAGE) {
+            log("debug", `CDP: ${socketName ?? "forwarded socket"} belongs to ${pkg}, not Edge; skipping`);
+            return null;
+          }
+          return data;
+        } catch {
+          return null;
         }
       }
       /** Connect WebSocket to browser-level endpoint */
@@ -5837,41 +5856,46 @@ var init_claude_chrome_bridge = __esm({
        * top task's root package through its launcher intent (resumes the task as
        * it was), falling back to starting the focused activity by component.
        */
+      /**
+       * Start a package through its launcher intent, resuming its existing task
+       * the way a home-screen tap does. Not `monkey -p <pkg> -c LAUNCHER 1`:
+       * monkey changes the rotation lock. Returns whether `am start` succeeded.
+       */
+      startViaLauncher(pkg) {
+        const resolved = runSync(
+          adb(
+            "shell",
+            "cmd",
+            "package",
+            "resolve-activity",
+            "--brief",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            pkg
+          ),
+          { timeoutMs: 5e3 }
+        ).stdout.toString().trim().split("\n").pop() ?? "";
+        if (!/^\S+\/\S+$/.test(resolved)) return false;
+        const launch = runSync(adb(
+          "shell",
+          "am",
+          "start",
+          "-a",
+          "android.intent.action.MAIN",
+          "-c",
+          "android.intent.category.LAUNCHER",
+          "-n",
+          resolved
+        ), { timeoutMs: 8e3 });
+        return launch.exitCode === 0 && !/Error/.test(launch.stdout.toString() + launch.stderr.toString());
+      }
       refocus(previous, why) {
-        const edge = "com.microsoft.emmx.canary";
-        if (previous.taskPackage && previous.taskPackage !== edge) {
-          const resolved = runSync(
-            adb(
-              "shell",
-              "cmd",
-              "package",
-              "resolve-activity",
-              "--brief",
-              "-a",
-              "android.intent.action.MAIN",
-              "-c",
-              "android.intent.category.LAUNCHER",
-              previous.taskPackage
-            ),
-            { timeoutMs: 5e3 }
-          ).stdout.toString().trim().split("\n").pop() ?? "";
-          if (/^\S+\/\S+$/.test(resolved)) {
-            const launch = runSync(adb(
-              "shell",
-              "am",
-              "start",
-              "-a",
-              "android.intent.action.MAIN",
-              "-c",
-              "android.intent.category.LAUNCHER",
-              "-n",
-              resolved
-            ), { timeoutMs: 8e3 });
-            if (launch.exitCode === 0 && !/Error/.test(launch.stdout.toString() + launch.stderr.toString())) {
-              log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
-              return;
-            }
-          }
+        const edge = EDGE_PACKAGE;
+        if (previous.taskPackage && previous.taskPackage !== edge && this.startViaLauncher(previous.taskPackage)) {
+          log("info", `CDP: ${why}; resumed task of ${previous.taskPackage}`);
+          return;
         }
         if (!previous.focus || previous.focus.startsWith(`${edge}/`)) return;
         runSync(adb("shell", "am", "start", "-n", previous.focus), { timeoutMs: 5e3 });
@@ -5935,7 +5959,8 @@ var init_claude_chrome_bridge = __esm({
        * connected" until someone started Edge by hand. Shell uid cannot lower
        * Edge's oom_score_adj, so this recovers instead:
        * - Edge still running: the extension is only between reconnect attempts
-       *   (its backoff caps at 30 s); wait up to EXTENSION_RECONNECT_WAIT_MS.
+       *   (its backoff caps at 30 s); wait up to EXTENSION_RECONNECT_WAIT_MS, then
+       *   treat it like the next case (its browser may never have been shown).
        * - Edge not running: start it through its launcher intent (which brings it
        *   on screen), bring back the previous app once its process is up, then
        *   wait for the extension to connect with Edge in the background.
@@ -5958,31 +5983,30 @@ var init_claude_chrome_bridge = __esm({
               return isConnected();
             };
             if (!await fileExists(ADB_PATH)) return { ok: false, reason: "Edge is not connected and adb is unavailable" };
-            if (!isNaN(this.getEdgePid())) {
-              return await waitConnected(EXTENSION_RECONNECT_WAIT_MS) ? { ok: true } : { ok: false, reason: `Edge is running but the extension did not reconnect within ${EXTENSION_RECONNECT_WAIT_MS / 1e3} s` };
-            }
-            if (!RELAUNCH_EDGE) return { ok: false, reason: "Edge is not running and relaunching is disabled (BRIDGE_RELAUNCH_EDGE=0)" };
+            const running = !isNaN(this.getEdgePid());
+            if (running && await waitConnected(EXTENSION_RECONNECT_WAIT_MS)) return { ok: true };
+            const what = running ? `Edge is running but the extension did not reconnect within ${EXTENSION_RECONNECT_WAIT_MS / 1e3} s` : "Edge is not running";
+            if (!RELAUNCH_EDGE) return { ok: false, reason: `${what} and relaunching is disabled (BRIDGE_RELAUNCH_EDGE=0)` };
             if (Date.now() - this.lastRelaunchAt < EDGE_RELAUNCH_MIN_INTERVAL_MS) {
-              return { ok: false, reason: "Edge is not running; a relaunch was already tried under 30 s ago" };
+              return { ok: false, reason: `${what}; Edge was already brought forward under 30 s ago` };
             }
             const state = this.readDeviceState();
-            if (!state.awake) return { ok: false, reason: "Edge is not running and the screen is off, so it was not relaunched" };
-            if (state.keyguard) return { ok: false, reason: "Edge is not running and the phone is locked, so it was not relaunched" };
-            if (state.inCall) return { ok: false, reason: "Edge is not running and a call is active, so it was not relaunched" };
+            if (!state.awake) return { ok: false, reason: `${what}, and the screen is off, so Edge was not brought forward` };
+            if (state.keyguard) return { ok: false, reason: `${what}, and the phone is locked, so Edge was not brought forward` };
+            if (state.inCall) return { ok: false, reason: `${what}, and a call is active, so Edge was not brought forward` };
             this.lastRelaunchAt = Date.now();
-            log("info", "Extension: Edge is not running (killed in the background?); relaunching it");
-            runSync(
-              adb("shell", "monkey", "-p", "com.microsoft.emmx.canary", "-c", "android.intent.category.LAUNCHER", "1"),
-              { timeoutMs: 8e3 }
-            );
+            log("info", running ? "Extension: Edge is running without the extension; showing it briefly so the browser finishes starting" : "Extension: Edge is not running (killed in the background?); relaunching it");
+            if (!this.startViaLauncher(EDGE_PACKAGE)) {
+              return { ok: false, reason: `${what}, and starting Edge through its launcher intent failed` };
+            }
             const started = Date.now();
             while (Date.now() - started < EDGE_PROCESS_START_WAIT_MS && isNaN(this.getEdgePid())) {
               await new Promise((r) => setTimeout(r, 300));
             }
             await new Promise((r) => setTimeout(r, EDGE_ACTIVITY_SETTLE_MS));
-            this.refocus(state, "relaunched Edge for a tool request");
+            this.refocus(state, running ? "showed Edge for a tool request" : "relaunched Edge for a tool request");
             const connected = await waitConnected(EDGE_RELAUNCH_WAIT_MS);
-            if (!connected) return { ok: false, reason: `Edge was relaunched but the extension did not connect within ${EDGE_RELAUNCH_WAIT_MS / 1e3} s` };
+            if (!connected) return { ok: false, reason: `Edge was brought forward but the extension did not connect within ${EDGE_RELAUNCH_WAIT_MS / 1e3} s` };
             this.backgroundStats.edgeRelaunches++;
             void this.recheckPid();
             return { ok: true };
@@ -6317,6 +6341,7 @@ var init_claude_chrome_bridge = __esm({
       /** Start periodic reconnect timer (runs when disconnected) */
       startReconnectTimer() {
         if (this.reconnectTimer) return;
+        if (this.pidCheckTimer) return;
         this.reconnectTimer = setInterval(() => this.recheckPid(), CDP_PID_CHECK_INTERVAL_MS);
         log("debug", `CDP: reconnect timer started (every ${CDP_PID_CHECK_INTERVAL_MS / 1e3}s)`);
       }
