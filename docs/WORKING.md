@@ -2,7 +2,8 @@
 
 ## Done
 - Tooling gaps from the filament run (2026-12-20):
-  - Bridge (`31491a3`, unreleased, live on the S25U via the global install): CDP accepts only
+  - Bridge 1.8.2 released (`31491a3`, tag `bridge-v1.8.2`, publish run 50728461031 green; the
+    S25U's global install is a symlink to `bridge/`, so it already runs it): CDP accepts only
     Edge's `/json/version` (Chrome owned `chrome_devtools_remote` and the bridge attached to it);
     a running Edge without the extension is brought forward like a missing one; `monkey` relaunch
     replaced by the launcher intent; duplicate reconnect timer removed. `claude-edge-bridge.sh logs`
@@ -11,6 +12,17 @@
     with descriptions: 18 here (`7b983d0`), 24 in `~/.claude/skills`, 10 in operad (`0ce0e5f3`);
     operad's dashboard no longer lists loose files as skills (`5f20371d`). CFC, edge-build,
     smali and bridge skills record today's findings.
+  - Skills, second pass (checked against agentskills.io/specification and the Claude Code and
+    Codex docs): 20 converted descriptions were invalid strict YAML (unquoted `: `), now quoted
+    (`d684bc2`, operad `d8755a4b`). Codex and Gemini CLI read `.agents/skills`, not
+    `.claude/skills`: every repo got `.agents/skills -> ../.claude/skills`, and every personal
+    skill got a `~/.agents/skills/<name>` symlink. Gemini lists them all; Codex is untested (not
+    logged in). Remaining loose skills converted and pushed: CleverKeys 22 (to `develop`,
+    `4fc205191`; main gets them on the next develop merge), craftmatic 6, torch 3, commet 1, si 1.
+    The 11 skills duplicated between `~/.claude/skills` and here are now one copy (here), with
+    personal symlinks; the newer personal text won for android-termux-build, bun-web-dev and
+    termux-package-management. Old personal copies and `mcproxy-md.md` (a chat dump) are in
+    `~/.claude/backups/`. `scripts/skillcheck.py` validates skill folders.
   - MV2 switches pushed to the Pixel 11 Pro and Saga 1 flags files (S25U earlier); offline bundles
     in `~/storage/shared/Download/edge-cfc/` rebuilt with the fixed 162 build, flags and bridge.
 - Edge 162 crash on the S25U (2026-12-20, 7x `LifetimeAssertException: JniCallbackImpl was GC'ed
@@ -112,8 +124,11 @@
   Bun 1.3.10 (1.5.0 tested on the Pixel). npm globals: claude-code 2.1.41 (only the bridge's
   native-host fallback uses it), @openai/codex 0.149 (superseded by cdx), gemini-cli MISSING,
   pi 1.9.0. `~/.local/bin/operad` has a /usr/bin/env shebang (fails from Claude Code's shell).
-- Deploy bridge 1.8.1 to the S25U (restart the bridge via operad) and the Sagas' bridges: without
-  it, a non-debuggable Edge stops answering a few minutes after the screen goes off.
+- Deploy bridge 1.8.2 to the Sagas' bridges (`bun add -g claude-chrome-android@1.8.2`, restart):
+  1.8.1's screen-off fix and 1.8.2's Edge-only CDP. The S25U runs it from the repo.
+- AAAD `583323b` (skill path doc fix) is unpushed behind 11 unpushed August carify/car commits
+  that are not this session's; push needs the user's call.
+- 1.8.2's live paths (Chrome and Edge both running; stuck Edge brought forward) are untested.
 - After a bridge restart with Edge in the background, the extension didn't reconnect within the
   15 s restore window (Pixel); it did once Edge was brought forward.
 - Bridge native host needs the npm cli.js; ccx's native binary isn't supported there. USER fallback
