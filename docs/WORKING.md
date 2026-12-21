@@ -1,6 +1,18 @@
 # Session handoff — 2026-12-11 (glibc Node + bun-termux installers, termux-tools 1.2.0)
 
 ## Done
+- Tooling gaps from the filament run (2026-12-20):
+  - Bridge (`31491a3`, unreleased, live on the S25U via the global install): CDP accepts only
+    Edge's `/json/version` (Chrome owned `chrome_devtools_remote` and the bridge attached to it);
+    a running Edge without the extension is brought forward like a missing one; `monkey` relaunch
+    replaced by the launcher intent; duplicate reconnect timer removed. `claude-edge-bridge.sh logs`
+    now tails `bridge.log`.
+  - Skills: every loose `.md` skill was invisible to Claude Code. Converted to `<name>/SKILL.md`
+    with descriptions: 18 here (`7b983d0`), 24 in `~/.claude/skills`, 10 in operad (`0ce0e5f3`);
+    operad's dashboard no longer lists loose files as skills (`5f20371d`). CFC, edge-build,
+    smali and bridge skills record today's findings.
+  - MV2 switches pushed to the Pixel 11 Pro and Saga 1 flags files (S25U earlier); offline bundles
+    in `~/storage/shared/Download/edge-cfc/` rebuilt with the fixed 162 build, flags and bridge.
 - Edge 162 crash on the S25U (2026-12-20, 7x `LifetimeAssertException: JniCallbackImpl was GC'ed
   without cleanup`): our `BingNotificationService.requestDeviceToken(JniOnceCallback)` stub dropped
   the native callback; 162 ships LifetimeAssert enabled. `edge-fix/scripts/stub-method.py` now
@@ -88,9 +100,6 @@
   lock_screen_lock_after_timeout=1800000 (setting restored to default); it needs the user's PIN.
 
 ## Open
-- Bridge CDP attached to Chrome instead of Edge (2026-12-20, filament agent): with Chrome running,
-  `javascript_tool` failed "no target found". Chrome exposes `@chrome_devtools_remote_<pid>`; the
-  bridge's socket discovery must only accept the socket owned by Edge's pid.
 - Edge 162 was LMK-killed 3x (17:00-17:24) while the Amazon app was in front; no crash since the
   16:02 stub fix (dropbox LifetimeAssert count unchanged at 7).
 - Manifest V2 phase-out (Edge 162 banner on the CFC extension and uBlock Origin): flags list now
