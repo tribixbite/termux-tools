@@ -222,7 +222,7 @@ With those keys the last30days Reddit lane runs on ScrapeCreators (4 threads wit
 | Bright Data | BRIGHTDATA_API_KEY | 5,000 credits | REST datasets API: "Customer is not active". MCP `https://mcp.brightdata.com/mcp?token=` works (search_engine, web_fetch) |
 | ScraperAPI | SCRAPERAPI_KEY | 1,000/month | www.reddit.com thread HTML OK; old.reddit = block page; `.json` = 500 |
 | Scrapfly | SCRAPFLY_API_KEY | 1,000 credits | `asp=true` thread HTML OK, 1 credit |
-| Serper | SERPER_API_KEY | ~1,780 balance | Google search finds Reddit threads |
+| Serper | SERPER_API_KEY | ~1,780 balance | Google search finds Reddit threads, but (2026-12-22) ~7 of 10 links come back as `google.com/goto?url=<token>`; a manual fetch only sometimes 302s to the real URL (fresh ones return a JS page), so `reddit.ts google` now tries SerpApi first |
 | Tavily | TAVILY_API_KEY (new key "last30days") | 1,000/month | Works, but `include_domains:[reddit.com]` returns 0 (Reddit not indexed) |
 | Exa | EXA_API_KEY | — | Works, but `includeDomains:[reddit.com]` returns 0 |
 | SerpApi | SERPAPI_API_KEY | 250/month | Google `site:reddit.com` OK (phone-verified 2026-12-17) |
