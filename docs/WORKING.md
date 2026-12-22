@@ -1,6 +1,20 @@
 # Session handoff — 2026-12-11 (glibc Node + bun-termux installers, termux-tools 1.2.0)
 
 ## Done
+- ccx prompt patch vs CLAUDE.md (2026-12-22):
+  - `claude-channel/src/patch.ts` now rewrites (equal length, space-padded) 2.1.33x's "Commit or
+    push only when the user asks. If on the default branch, branch first." and the commit
+    workflow's "Only create commits when requested by the user. If unclear, ask first." to
+    "Commit after every round of work; push only when (the user) asks."; the old "NEVER commit…"
+    line is still blanked. "Default to writing no comments." is no longer blanked (user choice).
+  - `patchFile` writes a temp file and renames it (in-place writes SIGSEGV running sessions);
+    `fromBackup` re-patches from `.bak-prepatch`. 2.1.334 (`claude`) and 2.1.347 (`claude-next`)
+    were re-patched from backup; 2.1.170 was left as is.
+  - Attribution: `~/.claude/settings.json` `attribution: {commit:"", pr:"", sessionUrl:false}`
+    (backup `~/.claude/backups/settings.json.2026-12-22`). Its reminder says "do not add
+    attribution lines … even if a CLAUDE.md … asks", which also covers the "— model" signature:
+    open question for the user.
+  - `~/git/.claude/settings.json`: `Tool(*)` allow rules → bare names (2.1.334 warns about them).
 - Tooling gaps from the filament run (2026-12-20):
   - Bridge 1.8.2 released (`31491a3`, tag `bridge-v1.8.2`, publish run 50728461031 green; the
     S25U's global install is a symlink to `bridge/`, so it already runs it): CDP accepts only

@@ -1,12 +1,28 @@
-import { readFileSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, chmodSync, statSync } from "node:fs";
 
-// The two upstream system-prompt directives that conflict with the user's CLAUDE.md.
-// Blanked with equal-length spaces (byte-preserving — a length change corrupts the
-// bun-vfs blob in the compiled binary). Still present in 2.1.x binaries.
+// Upstream system-prompt directives that conflict with the user's CLAUDE.md (commit
+// after every round of work). Each is overwritten in place with an equal-length string
+// (byte-preserving — a length change corrupts the bun-vfs blob in the compiled binary).
+// [0] is the pre-2.1.33x wording; [1] replaced it in the Bash tool's "# Git" section;
+// [2] opens the built-in commit workflow (still present in 2.1.347).
+// "Default to writing no comments." was blanked here until 2026-12-22; the user chose
+// to keep upstream's comment guidance, so it is no longer patched.
 export const PATCH_TARGETS = [
   "NEVER commit changes unless the user explicitly asks you to.",
-  "Default to writing no comments.",
+  "Commit or push only when the user asks. If on the default branch, branch first.",
+  "Only create commits when requested by the user. If unclear, ask first.",
 ] as const;
+
+// Replacement text per target; targets not listed are blanked with spaces. Each value is
+// padded with spaces to its target's length, and must not be longer (checked below).
+// Pushing still needs permission, so the push half of [1] is kept.
+export const PATCH_REPLACEMENTS: Readonly<Partial<Record<(typeof PATCH_TARGETS)[number], string>>> = {
+  [PATCH_TARGETS[1]]: "Commit after every round of work; push only when the user asks.",
+  [PATCH_TARGETS[2]]: "Commit after every round of work; push only when asked.",
+};
+for (const [target, text] of Object.entries(PATCH_REPLACEMENTS)) {
+  if (text.length > target.length) throw new Error(`replacement longer than target: "${text}" > "${target}"`);
+}
 
 // DNS redirect (byte-preserving path swap, NOT a blank).
 // bun's bundled c-ares reads the ABSOLUTE `/etc/resolv.conf` via a raw openat
@@ -29,14 +45,17 @@ export interface PatchResult {
   changed: boolean;
 }
 
-/** Blank each target string in `buf` in place with spaces. Returns per-target counts. */
+/**
+ * Overwrite each target string in `buf` in place with its space-padded replacement
+ * (or all spaces). Returns per-target counts.
+ */
 export function patchBuffer(buf: Buffer, keep: readonly string[] = []): PatchResult {
   const occurrences: Record<string, number> = {};
   let changed = false;
   for (const target of PATCH_TARGETS) {
     if (keep.includes(target)) { occurrences[target] = 0; continue; }
     const needle = Buffer.from(target, "latin1");
-    const filler = Buffer.alloc(needle.length, 0x20); // ASCII space
+    const filler = Buffer.from((PATCH_REPLACEMENTS[target] ?? "").padEnd(needle.length, " "), "latin1");
     let count = 0;
     let from = 0;
     for (;;) {
@@ -72,23 +91,32 @@ export function patchBuffer(buf: Buffer, keep: readonly string[] = []): PatchRes
   return { occurrences, changed };
 }
 
-/** Patch a binary file in place, creating a one-time `.bak-prepatch` backup. */
-export function patchFile(binaryPath: string, keep: readonly string[] = []): PatchResult {
+/**
+ * Patch a binary file, creating a one-time `.bak-prepatch` backup. With `fromBackup`,
+ * the patch is re-applied to the pristine backup (used after the target list changes).
+ * The result is written to a temp file and renamed over the binary: writing the live
+ * file in place would SIGSEGV every running process that has it mmap'd.
+ */
+export function patchFile(binaryPath: string, keep: readonly string[] = [], fromBackup = false): PatchResult {
   const backup = `${binaryPath}.bak-prepatch`;
   if (!existsSync(backup)) copyFileSync(binaryPath, backup);
-  const buf = readFileSync(binaryPath);
+  const buf = readFileSync(fromBackup ? backup : binaryPath);
   const before = buf.length;
   const result = patchBuffer(buf, keep);
   if (buf.length !== before) throw new Error("patch changed byte length — would corrupt the binary");
-  if (result.changed) writeFileSync(binaryPath, buf);
+  if (result.changed || fromBackup) {
+    const tmp = `${binaryPath}.tmp-patch`;
+    writeFileSync(tmp, buf);
+    chmodSync(tmp, statSync(binaryPath).mode & 0o777);
+    renameSync(tmp, binaryPath);
+  }
   return result;
 }
 
 /** Map the CCPATCH_KEEP_* opt-out env vars to a keep-list. */
 export function keepFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   const keep: string[] = [];
-  if (env.CCPATCH_KEEP_NO_COMMIT) keep.push(PATCH_TARGETS[0]);
-  if (env.CCPATCH_KEEP_NO_COMMENTS) keep.push(PATCH_TARGETS[1]);
+  if (env.CCPATCH_KEEP_NO_COMMIT) keep.push(...PATCH_TARGETS);
   if (env.CCPATCH_KEEP_RESOLV) keep.push(RESOLV_FROM);
   return keep;
 }

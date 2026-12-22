@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -21,9 +21,9 @@ function pickTmpDir(): string {
   return tmpdir();
 }
 const TMP = pickTmpDir();
-import { patchBuffer, patchFile, keepFromEnv, PATCH_TARGETS, RESOLV_FROM, RESOLV_REDIRECT_PATH } from "./patch";
+import { patchBuffer, patchFile, keepFromEnv, PATCH_TARGETS, PATCH_REPLACEMENTS, RESOLV_FROM, RESOLV_REDIRECT_PATH } from "./patch";
 
-test("patchBuffer blanks targets with equal-length spaces, length preserved", () => {
+test("patchBuffer overwrites targets with equal-length text, length preserved", () => {
   const text = `aaa${PATCH_TARGETS[0]}bbb${PATCH_TARGETS[1]}ccc${PATCH_TARGETS[1]}ddd`;
   const buf = Buffer.from(text, "latin1");
   const before = buf.length;
@@ -37,6 +37,16 @@ test("patchBuffer blanks targets with equal-length spaces, length preserved", ()
   expect(out).not.toContain(PATCH_TARGETS[1]);
   expect(out).toContain("aaa");
   expect(out).toContain(" ".repeat(PATCH_TARGETS[0].length));
+  // [1] keeps a push restriction and is padded with spaces to the target's length.
+  const replacement = PATCH_REPLACEMENTS[PATCH_TARGETS[1]]!;
+  expect(out).toContain(`bbb${replacement.padEnd(PATCH_TARGETS[1].length, " ")}ccc`);
+});
+
+test("upstream comment guidance is no longer patched", () => {
+  const line = "Default to writing no comments.";
+  const buf = Buffer.from(line, "latin1");
+  patchBuffer(buf);
+  expect(buf.toString("latin1")).toBe(line);
 });
 
 test("patchBuffer respects keep list", () => {
@@ -48,8 +58,7 @@ test("patchBuffer respects keep list", () => {
 
 test("keepFromEnv maps the CCPATCH_KEEP_* vars", () => {
   expect(keepFromEnv({} as NodeJS.ProcessEnv)).toEqual([]);
-  expect(keepFromEnv({ CCPATCH_KEEP_NO_COMMIT: "1" } as NodeJS.ProcessEnv)).toEqual([PATCH_TARGETS[0]]);
-  expect(keepFromEnv({ CCPATCH_KEEP_NO_COMMENTS: "1" } as NodeJS.ProcessEnv)).toEqual([PATCH_TARGETS[1]]);
+  expect(keepFromEnv({ CCPATCH_KEEP_NO_COMMIT: "1" } as NodeJS.ProcessEnv)).toEqual([...PATCH_TARGETS]);
   expect(keepFromEnv({ CCPATCH_KEEP_RESOLV: "1" } as NodeJS.ProcessEnv)).toEqual([RESOLV_FROM]);
 });
 
@@ -83,4 +92,22 @@ test("patchFile writes a .bak-prepatch and patches in place", () => {
   expect(res.occurrences[PATCH_TARGETS[0]]).toBe(1);
   expect(readFileSync(f, "latin1")).not.toContain(PATCH_TARGETS[0]);
   expect(readFileSync(`${f}.bak-prepatch`, "latin1")).toContain(PATCH_TARGETS[0]);
+});
+
+test("patchFile fromBackup re-patches the pristine copy by rename, keeping the mode", () => {
+  const dir = mkdtempSync(path.join(TMP, "ccx-repatch-"));
+  const f = path.join(dir, "bin");
+  writeFileSync(f, Buffer.from(`x${PATCH_TARGETS[1]}y`, "latin1"));
+  chmodSync(f, 0o755);
+  patchFile(f);
+  // Simulate a binary patched by an older target list: corrupt the working copy.
+  writeFileSync(f, Buffer.from("stale", "latin1"));
+  chmodSync(f, 0o755);
+  const inode = statSync(f).ino;
+  const res = patchFile(f, [], true);
+  expect(res.occurrences[PATCH_TARGETS[1]]).toBe(1);
+  expect(readFileSync(f, "latin1")).toContain(PATCH_REPLACEMENTS[PATCH_TARGETS[1]]!);
+  expect(statSync(f).ino).not.toBe(inode); // renamed, not rewritten in place
+  expect(statSync(f).mode & 0o777).toBe(0o755);
+  expect(existsSync(`${f}.tmp-patch`)).toBe(false);
 });

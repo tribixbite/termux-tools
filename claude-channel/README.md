@@ -49,9 +49,12 @@ Requirements on Termux: `node` (the managed launchers exec through it), and per 
 
 Updates come from the native release channel
 `https://downloads.claude.ai/claude-code-releases`, not npm. Each binary is byte-patched
-for Termux (DNS resolver redirect for the bundled c-ares, plus two CLAUDE.md-conflicting
-prompt lines blanked; opt out per patch with `CCPATCH_KEEP_RESOLV=1`,
-`CCPATCH_KEEP_NO_COMMIT=1`, `CCPATCH_KEEP_NO_COMMENTS=1`).
+for Termux: a DNS resolver redirect for the bundled c-ares, and the CLAUDE.md-conflicting
+"commit only when asked" prompt lines (the old wording is blanked; the 2.1.33x Git-section
+line and the commit-workflow opener become "Commit after every round of work; push only
+when (the user) asks."). Opt out with
+`CCPATCH_KEEP_RESOLV=1` or `CCPATCH_KEEP_NO_COMMIT=1`. Upstream's comment guidance is left
+as shipped. Commit/PR attribution is not patched; set `attribution` in settings instead.
 
 | Command | What |
 |---|---|
