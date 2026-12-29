@@ -28,12 +28,20 @@ mkdir -p "$(dirname "$LOG")"
 exec 9>"$HOME/.cache/adb-pin-5555.lock"
 flock -n 9 || exit 0
 
+# Every adb call runs with fd 9 closed. The first `adb connect` can start the adb
+# server, which daemonizes and would otherwise inherit the locked fd and hold the
+# lock for as long as the server lives: every later run then exited at the flock
+# above and nothing was pinned (2026-12-27 → 12-29, until this was found).
+adb() { command adb "$@" 9>&-; }
+# Same for adb under timeout, which execs the binary and would bypass adb() above.
+adb_t() { local secs="$1"; shift; timeout "$secs" adb "$@" 9>&-; }
+
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
 # A phone is "pinned" when a shell command goes through on ip:5555.
 pinned() {
-    timeout 6 adb connect "$1:5555" >/dev/null 2>&1
-    timeout 6 adb -s "$1:5555" shell true >/dev/null 2>&1
+    adb_t 6 connect "$1:5555" >/dev/null 2>&1
+    adb_t 6 -s "$1:5555" shell true >/dev/null 2>&1
 }
 
 # Open wireless-debugging ports (30000-49999 on current Android builds) of one host.
@@ -43,15 +51,15 @@ tls_ports() {
 }
 
 # Serial of the device behind an already connected adb target, empty if no shell.
-serial_of() { timeout 6 adb -s "$1" shell getprop ro.serialno 2>/dev/null | tr -d '\r'; }
+serial_of() { adb_t 6 -s "$1" shell getprop ro.serialno 2>/dev/null | tr -d '\r'; }
 
 # repin <ip> [serial]: re-open :5555 on the phone at <ip> through its rotated TLS port.
 # With a serial, only an endpoint reporting that serial is pinned.
 repin() {
     local ip="$1" want="${2:-}" port
     for port in $(tls_ports "$ip"); do
-        timeout 6 adb connect "$ip:$port" 2>/dev/null | awk '/connected to/{f=1} END{exit !f}' || continue
-        if timeout 6 adb -s "$ip:$port" shell true >/dev/null 2>&1 &&
+        adb_t 6 connect "$ip:$port" 2>/dev/null | awk '/connected to/{f=1} END{exit !f}' || continue
+        if adb_t 6 -s "$ip:$port" shell true >/dev/null 2>&1 &&
            { [ -z "$want" ] || [ "$(serial_of "$ip:$port")" = "$want" ]; }; then
             adb -s "$ip:$port" tcpip 5555 >/dev/null 2>&1
             sleep 4
@@ -71,7 +79,7 @@ find_moved() {
     # The phone stays on the same /24 as its old lease (`ip addr` is denied to app uids).
     net="${2%.*}.0/24"
     for host in $(nmap -sn -n "$net" -oG - 2>/dev/null | awk '/Up$/{print $2}'); do
-        if timeout 3 adb connect "$host:5555" 2>/dev/null | awk '/connected to/{f=1} END{exit !f}'; then
+        if adb_t 3 connect "$host:5555" 2>/dev/null | awk '/connected to/{f=1} END{exit !f}'; then
             if [ "$(serial_of "$host:5555")" = "$want" ]; then echo "$host"; return 0; fi
             adb disconnect "$host:5555" >/dev/null 2>&1
         fi
