@@ -29,6 +29,8 @@ self_serial() {
   adb devices 2>/dev/null | awk -v p="$ip:" 'index($1,p)==1 && $2=="device"{print $1; exit}'
 }
 port_up() { nc -z 127.0.0.1 "$1" 2>/dev/null; }
+# "<avail> of <size>" for the filesystem holding $1, human-readable.
+free_of() { df -h "$1" 2>/dev/null | awk 'NR==2{print $4 " of " $2}'; }
 
 missing_pkgs() {
   local d out=""
@@ -121,16 +123,34 @@ Port 8023
 PidFile $PID2
 AuthorizedKeysFile .ssh/authorized_keys
 PasswordAuthentication yes
+# Probe idle clients so a PC that slept or left Wi-Fi drops its session after
+# ~90 s instead of leaving a dead bridge (and a hung mapped drive) behind.
+ClientAliveInterval 30
+ClientAliveCountMax 3
 Subsystem sftp $BRIDGE
 CONF_EOF
 }
 
+# SIGHUP makes a running sshd re-exec and reread its config; sessions already
+# open are separate processes and stay connected, so mapped drives survive.
+reload_8023() {
+  local pid
+  [ -f "$PID2" ] && pid=$(cat "$PID2") && kill -HUP "$pid" 2>/dev/null &&
+    echo "reloaded 8023 config (pid $pid)"
+}
+
 rish_ok() { command -v rish >/dev/null 2>&1 && timeout 10 rish -c true </dev/null >/dev/null 2>&1; }
+# True when the shell-side copy exists AND matches Termux's sftp-server, so an
+# openssh upgrade triggers a redeploy instead of leaving 8023 on the old binary.
 remote_deployed() {
-  local s; s=$(self_serial)
-  if [ -n "$s" ]; then adb -s "$s" shell "test -x $REMOTE_DIR/sftp-server" 2>/dev/null
-  elif rish_ok; then rish -c "test -x $REMOTE_DIR/sftp-server" 2>/dev/null
+  local s want got check
+  want=$(sha256sum "$PREFIX/libexec/sftp-server" | awk '{print $1}')
+  check="test -x $REMOTE_DIR/sftp-server && sha256sum $REMOTE_DIR/sftp-server"
+  s=$(self_serial)
+  if [ -n "$s" ]; then got=$(adb -s "$s" shell "$check" 2>/dev/null)
+  elif rish_ok; then got=$(rish -c "$check" </dev/null 2>/dev/null)
   else return 0; fi  # nothing to check with; leave it to the bridge
+  [ "${got%% *}" = "$want" ] || { echo "shell-side sftp-server missing or outdated"; return 1; }
 }
 
 deploy() {
@@ -179,6 +199,9 @@ status() {
   if port_up 8023; then echo "  8023 (shell view):  UP"; else echo "  8023 (shell view):  down"; fi
   echo "  adb self-connection: ${s:-none}"
   if rish_ok; then echo "  Shizuku (rish):      OK"; else echo "  Shizuku (rish):      unavailable"; fi
+  # The same statvfs the SFTP servers answer per request: compare with what
+  # Windows shows. The "\" view reports the read-only system partition.
+  echo "  free space:  shared storage $(free_of /storage/emulated/0)   Termux home $(free_of "$HOME")   \\ (system) $(free_of /)"
   cat <<EOF
 
 Windows (WinFsp + SSHFS-Win), Explorer > Map network drive:
@@ -201,7 +224,7 @@ start() {
   remote_deployed || deploy
   command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
   port_up 8022 || sshd
-  port_up 8023 || sshd -f "$CONF"
+  if port_up 8023; then reload_8023; else sshd -f "$CONF"; fi
   sleep 1
   status
 }

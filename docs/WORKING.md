@@ -141,11 +141,21 @@
   bridge -> adb shell sftp-server) reports statvfs changes at once, also within one long session
   (400-500 MB written/removed). Neither sshfs nor SSHFS-Win caches statfs, and WinFsp's FUSE layer
   caches volume info for FileInfoTimeout = 1000 ms. So the stale value is on the PC: Explorer's
-  This PC view (F5), or something else holding the mount. Next: on the PC compare
-  `fsutil volume diskfree Z:` before/after a phone-side write; or authorize this phone's
-  `~/.ssh/id_ed25519.pub` on the PC (port 22 is open, key refused) so it can be tested from here.
-  Side note: the 8023 `\` (whole filesystem) mapping reports the read-only system partition
-  (8 GB, 0 free), not /storage.
+  This PC view (F5), or something else holding the mount. User (2026-12-29): it clears when the
+  auto-reconnected network drive is disconnected. The PC is legion (192.168.0.17, user wills);
+  `net use` there: `Y: \\sshfs.r\u0_a364@192.168.0.81!8022` (Termux home) plus a letterless
+  `\\sshfs.r\u0_a364@192.168.0.81!8023`. legion has no OpenSSH server (only ssh-agent), so it
+  can't be driven from the phone; 192.168.1.32 (tried 12-28) is some other host. Installing
+  OpenSSH Server on legion is the user's call. Next: `fsutil volume diskfree Y:` before/after a
+  phone-side write, to tell Explorer's cache from the mount.
+  The 8023 `\` (whole filesystem) mapping reports the read-only system partition (8 GB, 0 free).
+- phone-share upgrades (2026-12-29, done): 8023 sshd gets ClientAliveInterval 30 / CountMax 3
+  (dead PC sessions drop in ~90 s); `start` SIGHUPs a running 8023 sshd so config changes apply
+  without dropping open sessions (verified: the PC's live session survived); the shell-side
+  sftp-server is redeployed when its sha256 differs from Termux's; `status` prints free space
+  per view. `~/.local/bin/phone-share` was an October copy of the script; it is now a symlink to
+  `scripts/phone-share.sh` (old copy in `~/.claude/backups/phone-share.local-bin.2026-12-29`).
+  The outdated-binary redeploy path was not exercised (the copies match today).
 - Claude Code sign-in on the S25U ends 2027-01-04..07 (warning from 2.1.358): run
   `claude auth login` before then, or `claude setup-token` for unattended jobs.
 - S25U versions (2026-12-28): ccx 2.1.358 on both channels (up to date); cdx stable 0.169.0, next
