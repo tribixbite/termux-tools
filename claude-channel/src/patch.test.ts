@@ -42,6 +42,16 @@ test("patchBuffer overwrites targets with equal-length text, length preserved", 
   expect(out).toContain(`bbb${replacement.padEnd(PATCH_TARGETS[1].length, " ")}ccc`);
 });
 
+test("empty-attribution reminder defers to the CLAUDE.md signature rule", () => {
+  const text = `(this replaces earlier guidance${PATCH_TARGETS[3]}).`;
+  const buf = Buffer.from(text, "latin1");
+  const res = patchBuffer(buf);
+  expect(res.occurrences[PATCH_TARGETS[3]]).toBe(1);
+  expect(buf.length).toBe(text.length);
+  expect(buf.toString("latin1")).toContain("commit-signature rule (em dash + model) still applies");
+  expect(buf.toString("latin1")).not.toContain("even if a CLAUDE.md");
+});
+
 test("upstream comment guidance is no longer patched", () => {
   const line = "Default to writing no comments.";
   const buf = Buffer.from(line, "latin1");

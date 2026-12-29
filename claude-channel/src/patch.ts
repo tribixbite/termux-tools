@@ -4,13 +4,18 @@ import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, chmo
 // after every round of work). Each is overwritten in place with an equal-length string
 // (byte-preserving — a length change corrupts the bun-vfs blob in the compiled binary).
 // [0] is the pre-2.1.33x wording; [1] replaced it in the Bash tool's "# Git" section;
-// [2] opens the built-in commit workflow (still present in 2.1.347).
+// [2] opens the built-in commit workflow (still present in 2.1.358);
+// [3] is in the reminder sent when `attribution` is empty (2.1.35x): it told the model to drop
+// attribution lines "even if a CLAUDE.md … asks", which also dropped the user's own
+// "— <model>" signature. The replacement defers to the instruction file, so the signature
+// names whichever model is running instead of a model fixed in settings.json.
 // "Default to writing no comments." was blanked here until 2026-12-22; the user chose
 // to keep upstream's comment guidance, so it is no longer patched.
 export const PATCH_TARGETS = [
   "NEVER commit changes unless the user explicitly asks you to.",
   "Commit or push only when the user asks. If on the default branch, branch first.",
   "Only create commits when requested by the user. If unclear, ask first.",
+  ", and applies even if a CLAUDE.md or memory rule asks for attribution lines",
 ] as const;
 
 // Replacement text per target; targets not listed are blanked with spaces. Each value is
@@ -19,6 +24,7 @@ export const PATCH_TARGETS = [
 export const PATCH_REPLACEMENTS: Readonly<Partial<Record<(typeof PATCH_TARGETS)[number], string>>> = {
   [PATCH_TARGETS[1]]: "Commit after every round of work; push only when the user asks.",
   [PATCH_TARGETS[2]]: "Commit after every round of work; push only when asked.",
+  [PATCH_TARGETS[3]]: ", but a CLAUDE.md commit-signature rule (em dash + model) still applies",
 };
 for (const [target, text] of Object.entries(PATCH_REPLACEMENTS)) {
   if (text.length > target.length) throw new Error(`replacement longer than target: "${text}" > "${target}"`);
