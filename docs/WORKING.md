@@ -136,6 +136,16 @@
   takes effect on Edge restart (verify the banner is gone). TODO: port edge-claude-ext to MV3
   (background page -> service worker, keep the bridge socket alive). The user wants to keep full
   uBlock Origin (MV2): rely on the switches, then a native patch if Microsoft removes the override.
+- phone-share free space "doesn't update until a restart" (user, 2026-12-28; Windows PC nzxt):
+  NOT reproduced on the phone. `sftp -D` against both views' servers (Termux sftp-server; the 8023
+  bridge -> adb shell sftp-server) reports statvfs changes at once, also within one long session
+  (400-500 MB written/removed). Neither sshfs nor SSHFS-Win caches statfs, and WinFsp's FUSE layer
+  caches volume info for FileInfoTimeout = 1000 ms. So the stale value is on the PC: Explorer's
+  This PC view (F5), or something else holding the mount. Next: on the PC compare
+  `fsutil volume diskfree Z:` before/after a phone-side write; or authorize this phone's
+  `~/.ssh/id_ed25519.pub` on the PC (port 22 is open, key refused) so it can be tested from here.
+  Side note: the 8023 `\` (whole filesystem) mapping reports the read-only system partition
+  (8 GB, 0 free), not /storage.
 - Claude Code sign-in on the S25U ends 2027-01-04..07 (warning from 2.1.358): run
   `claude auth login` before then, or `claude setup-token` for unattended jobs.
 - S25U versions (2026-12-28): ccx 2.1.358 on both channels (up to date); cdx stable 0.169.0, next
