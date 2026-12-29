@@ -1,4 +1,4 @@
-# Session handoff — 2026-12-11 (glibc Node + bun-termux installers, termux-tools 1.2.0)
+# Session handoff — 2026-12-28 (ccx prompt patches, signature reminder, phone-share free space)
 
 ## Done
 - ccx prompt patch vs CLAUDE.md (2026-12-22):
@@ -11,9 +11,11 @@
     `fromBackup` re-patches from `.bak-prepatch`. 2.1.334 (`claude`) and 2.1.347 (`claude-next`)
     were re-patched from backup; 2.1.170 was left as is.
   - Attribution: `~/.claude/settings.json` `attribution: {commit:"", pr:"", sessionUrl:false}`
-    (backup `~/.claude/backups/settings.json.2026-12-22`). Its reminder says "do not add
-    attribution lines … even if a CLAUDE.md … asks", which also covers the "— model" signature:
-    open question for the user.
+    (backup `~/.claude/backups/settings.json.2026-12-22`). Its 2.1.35x reminder said "do not add
+    attribution lines … even if a CLAUDE.md … asks", which dropped the "— model" signature (2026-12-22
+    to 12-28). Fixed 2026-12-28 without fixing a model in settings: PATCH_TARGETS[3] rewrites that
+    clause to defer to the CLAUDE.md signature rule (envyx `universal.md` "Git commits"; the patch is
+    noted in envyx `termux.md`). 2.1.358 (`claude` and `claude-next`) re-patched from backup.
   - `~/git/.claude/settings.json`: `Tool(*)` allow rules → bare names (2.1.334 warns about them).
 - Tooling gaps from the filament run (2026-12-20):
   - Bridge 1.8.2 released (`31491a3`, tag `bridge-v1.8.2`, publish run 50728461031 green; the
@@ -134,14 +136,17 @@
   takes effect on Edge restart (verify the banner is gone). TODO: port edge-claude-ext to MV3
   (background page -> service worker, keep the bridge socket alive). The user wants to keep full
   uBlock Origin (MV2): rely on the switches, then a native patch if Microsoft removes the override.
-- S25U behind: ccx stable 2.1.334 (latest 2.1.353), cdx 0.169.0 (0.179.0), agx 1.5.10 (1.6.1),
-  Bun 1.3.10 (1.5.0 tested on the Pixel). npm globals: claude-code 2.1.41 (only the bridge's
+- Claude Code sign-in on the S25U ends 2027-01-04..07 (warning from 2.1.358): run
+  `claude auth login` before then, or `claude setup-token` for unattended jobs.
+- S25U versions (2026-12-28): ccx 2.1.358 on both channels (up to date); cdx stable 0.169.0, next
+  0.180.0 = latest (promote after a check); agx stable 1.5.10, next 1.6.3, latest 1.6.5; Bun 1.5.0
+  (plain `bun` works inside Claude Code again). npm globals: claude-code 2.1.41 (only the bridge's
   native-host fallback uses it), @openai/codex 0.149 (superseded by cdx), gemini-cli MISSING,
   pi 1.9.0. `~/.local/bin/operad` has a /usr/bin/env shebang (fails from Claude Code's shell).
 - Deploy bridge 1.8.2 to the Sagas' bridges (`bun add -g claude-chrome-android@1.8.2`, restart):
   1.8.1's screen-off fix and 1.8.2's Edge-only CDP. The S25U runs it from the repo.
 - AAAD `583323b` (skill path doc fix) is unpushed behind 11 unpushed August carify/car commits
-  that are not this session's; push needs the user's call.
+  that are not this session's (ahead 12 on 2026-12-28); push needs the user's call.
 - 1.8.2's live paths (Chrome and Edge both running; stuck Edge brought forward) are untested.
 - After a bridge restart with Edge in the background, the extension didn't reconnect within the
   15 s restore window (Pixel); it did once Edge was brought forward.
