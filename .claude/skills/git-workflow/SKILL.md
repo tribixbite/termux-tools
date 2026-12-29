@@ -28,7 +28,8 @@ Use conventional commits format:
 ### Rules
 - Do NOT mention "Claude" in commit messages
 - Do NOT use "Co-Authored-By" header
-- Sign with emdash + model version: `— opus-4-6`
+- Sign every commit with an em dash + your own model and version (e.g. `— Opus 5.6`), alone on the last
+  line of the body after a blank line, never in the subject
 - Keep subject line under 72 characters
 - Use imperative mood: "add feature" not "added feature"
 - Body explains **why**, not what (the diff shows what)
