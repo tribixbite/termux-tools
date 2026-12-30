@@ -10,8 +10,9 @@
 #
 # DHCP moves phones between addresses (the Pixel went .216 -> .149 -> .188). A list line may
 # carry the phone's serial (`serial=<ro.serialno>`): when the phone is not at its listed IP,
-# the script scans the /24 for paired adb endpoints, finds the one with that serial, pins it
-# and rewrites the line with the new IP. Serial, not model: two Sagas share a model.
+# the script scans its old /24, then the networks in ~/.config/adb-pin-5555.nets, for paired
+# adb endpoints, finds the one with that serial, pins it and rewrites the line with the new IP.
+# Serial, not model: two Sagas share a model.
 #
 # Limit: it needs Wireless debugging to still be ON after the reboot. If the phone
 # turned it off, nothing on the host can reach it until someone re-enables it.
@@ -72,12 +73,21 @@ repin() {
     return 1
 }
 
+# /24s to search for a moved phone: its old lease's network first, then every network in
+# $NETS (one "a.b.c.0/24" per line; the LAN has two subnets and phones hop between them).
+NETS="$HOME/.config/adb-pin-5555.nets"
+search_nets() {
+    local old="${1%.*}.0/24"
+    echo "$old"
+    [ -f "$NETS" ] && awk -v o="$old" '!/^#/ && NF && $1 != o {print $1}' "$NETS"
+}
+
 # find_moved <serial> <old ip>: print the LAN IP where the phone with <serial> now answers (on :5555
 # or a TLS port, pinning it to :5555 in the second case); nothing if it is not found.
 find_moved() {
     local want="$1" net host
-    # The phone stays on the same /24 as its old lease (`ip addr` is denied to app uids).
-    net="${2%.*}.0/24"
+    # `ip addr` is denied to app uids, so the networks come from the old lease and $NETS.
+    for net in $(search_nets "$2"); do
     for host in $(nmap -sn -n "$net" -oG - 2>/dev/null | awk '/Up$/{print $2}'); do
         if adb_t 3 connect "$host:5555" 2>/dev/null | awk '/connected to/{f=1} END{exit !f}'; then
             if [ "$(serial_of "$host:5555")" = "$want" ]; then echo "$host"; return 0; fi
@@ -85,6 +95,7 @@ find_moved() {
         fi
         [ -n "$(tls_ports "$host")" ] || continue
         if repin "$host" "$want" 2>/dev/null; then echo "$host"; return 0; fi
+    done
     done
     return 1
 }
